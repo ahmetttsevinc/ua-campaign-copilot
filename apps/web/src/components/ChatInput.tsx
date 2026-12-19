@@ -1,8 +1,8 @@
 import type { ProviderName } from '@copilot/shared';
-import { type FormEvent, type KeyboardEvent, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useEffect, useState } from 'react';
 import { clearApiKey, getApiKey, setApiKey } from '../lib/apiKeys';
 import { PROVIDER_LABELS } from '../lib/format';
-import { ArrowRightIcon, Spinner } from './icons';
+import { ArrowUpIcon, Spinner, ShieldIcon, TrendIcon, UsersIcon } from './icons';
 
 export const EXAMPLE_QUESTIONS = [
   'Which 3 campaigns had the biggest ROAS drop last week compared to the week before, and why?',
@@ -19,6 +19,7 @@ export interface ProviderOption {
 interface Props {
   /** Once an answer is on screen the form shrinks so the answer gets the space. */
   compact: boolean;
+  runId?: string | null;
   providers: ProviderOption[];
   defaultProvider: ProviderName;
   submitting: boolean;
@@ -29,8 +30,11 @@ interface Props {
 const KEY_HINTS: Partial<Record<ProviderName, string>> = { anthropic: 'sk-ant-…', nebius: 'Token Factory key' };
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
-export function ChatInput({ compact, providers, defaultProvider, submitting, error, onSubmit }: Props) {
+export function ChatInput({ compact, runId, providers, defaultProvider, submitting, error, onSubmit }: Props) {
   const [question, setQuestion] = useState('');
+  useEffect(() => {
+    if (runId) setQuestion('');
+  }, [runId]);
   const [provider, setProvider] = useState<ProviderName>(defaultProvider);
   const [keyDraft, setKeyDraft] = useState('');
   const [savedKey, setSavedKey] = useState<string | null>(() => getApiKey(defaultProvider));
@@ -63,34 +67,23 @@ export function ChatInput({ compact, providers, defaultProvider, submitting, err
   };
 
   return (
-    <form onSubmit={submit} aria-label="Ask a question" className="space-y-3">
-      {!compact && (
-        <div>
-          <label htmlFor="question" className="text-base font-semibold tracking-tight">
-            What changed, and why?
-          </label>
-          <p className="mt-0.5 text-muted">Ask in plain language. Every number in the answer links back to the system it came from.</p>
-        </div>
-      )}
-      {compact && (
-        <label htmlFor="question" className="sr-only">
-          Ask another question
-        </label>
-      )}
-
-      <div className="rounded-lg border border-rule-strong bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] focus-within:border-accent">
+    <form onReset={() => setQuestion('')} onSubmit={submit} aria-label="Ask a question" className="space-y-3">
+      <label htmlFor="question" className="sr-only">
+        {compact ? 'Ask another question' : 'Ask about your campaigns'}
+      </label>
+      <div className="composer">
         <textarea
           id="question"
           data-testid="question-input"
-          rows={compact ? 1 : 3}
+          rows={compact ? 1 : 2}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={compact ? 'Ask another question' : 'e.g. Why did ROAS drop for Tile Tide US last week?'}
+          placeholder={compact ? 'Ask another question' : 'Ask anything about your campaigns…'}
           className="block w-full resize-none rounded-t-lg bg-transparent px-3.5 pt-3 pb-2 text-[15px] leading-relaxed placeholder:text-faint focus:outline-none"
         />
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-rule px-2.5 py-2">
+        <div className="toolbar">
           <fieldset className="flex items-center gap-2" data-testid="provider-select">
             <legend className="sr-only">Model</legend>
             <span className="text-xs font-medium text-muted" aria-hidden>
@@ -104,7 +97,15 @@ export function ChatInput({ compact, providers, defaultProvider, submitting, err
                     provider === p ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(16,24,40,0.12)]' : 'text-muted hover:text-ink'
                   }`}
                 >
-                  <input type="radio" name="provider" value={p} checked={provider === p} onChange={() => choose(p)} data-testid={`provider-option-${p}`} className="sr-only" />
+                  <input
+                    type="radio"
+                    name="provider"
+                    value={p}
+                    checked={provider === p}
+                    onChange={() => choose(p)}
+                    data-testid={`provider-option-${p}`}
+                    className="sr-only"
+                  />
                   {PROVIDER_LABELS[p]}
                 </label>
               ))}
@@ -120,7 +121,7 @@ export function ChatInput({ compact, providers, defaultProvider, submitting, err
                 </button>
               </span>
             ) : (
-              <label className="flex min-w-60 flex-1 items-center gap-2">
+              <label className="flex min-w-48 flex-1 items-center gap-2">
                 <span className="text-xs font-medium whitespace-nowrap text-muted">API key</span>
                 <input
                   type="password"
@@ -137,18 +138,15 @@ export function ChatInput({ compact, providers, defaultProvider, submitting, err
             ))}
 
           <div className="ml-auto flex items-center gap-3">
-            <span className="hidden text-xs text-faint sm:inline" aria-hidden>
-              <kbd className="num rounded border border-rule px-1 py-px text-[11px]">{isMac ? '⌘' : 'Ctrl'}</kbd>{' '}
-              <kbd className="num rounded border border-rule px-1 py-px text-[11px]">Enter</kbd>
-            </span>
             <button
               type="submit"
               data-testid="submit-question"
+              title={isMac ? '⌘ Enter' : 'Ctrl Enter'}
               disabled={!canSubmit}
               className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-[13px] font-semibold text-accent-ink transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:bg-sunken disabled:text-faint disabled:hover:brightness-100"
             >
-              {submitting ? <Spinner size={13} /> : <ArrowRightIcon size={14} />}
-              {submitting ? 'Asking…' : 'Ask'}
+              {submitting ? 'Asking…' : 'Ask Copilot'}
+              {submitting ? <Spinner /> : <ArrowUpIcon size={17} />}
             </button>
           </div>
         </div>
@@ -156,7 +154,8 @@ export function ChatInput({ compact, providers, defaultProvider, submitting, err
 
       {needsKey && !savedKey && (
         <p id="api-key-note" className="text-xs text-muted">
-          The server has no {PROVIDER_LABELS[provider]} key. Yours stays in this browser tab, is sent only with your own requests, and is never saved on the server.
+          The server has no {PROVIDER_LABELS[provider]} key. Yours stays in this browser tab, is sent only with your own requests, and is never
+          saved on the server.
         </p>
       )}
 
@@ -166,20 +165,31 @@ export function ChatInput({ compact, providers, defaultProvider, submitting, err
         </p>
       )}
 
-      {!compact && question.trim() === '' && (
-        <div className="flex flex-wrap gap-2" aria-label="Example questions">
-          {EXAMPLE_QUESTIONS.map((q, i) => (
-            <button
-              key={q}
-              type="button"
-              data-testid={`example-question-${i}`}
-              onClick={() => setQuestion(q)}
-              className="rounded-full border border-rule bg-surface px-3 py-1 text-left text-[13px] text-muted transition-colors hover:border-rule-strong hover:text-ink"
-            >
-              {q}
-            </button>
-          ))}
-        </div>
+      {!compact && (
+        <section className="examples" aria-label="Example questions">
+          <h2>Try an example</h2>
+          {EXAMPLE_QUESTIONS.map((q, i) => {
+            const Icon = [TrendIcon, ShieldIcon, UsersIcon][i] ?? TrendIcon;
+            return (
+              <button
+                key={q}
+                type="button"
+                data-testid={`example-question-${i}`}
+                onClick={() => {
+                  setQuestion(q);
+                  document.getElementById('question')?.focus();
+                }}
+              >
+                <strong>
+                  <Icon size={17} />
+                  {['ROAS changes', 'Fraud detection', 'User quality'][i]}
+                  <ArrowUpIcon className="rotate-45 ml-auto" />
+                </strong>
+                {q}
+              </button>
+            );
+          })}
+        </section>
       )}
     </form>
   );

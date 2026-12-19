@@ -59,7 +59,7 @@ function Json({ label, value }: { label: string; value: unknown }) {
   return (
     <div>
       <div className="mb-1 text-[11px] font-medium text-faint">{label}</div>
-      <pre className="num max-h-64 overflow-auto rounded-md border border-rule bg-sunken p-2 text-[11px] leading-[1.45] whitespace-pre-wrap text-ink">{highlightJson(value)}</pre>
+      <pre tabIndex={0} aria-label={label} className="num max-h-64 overflow-auto rounded-md border border-rule bg-sunken p-2 text-[11px] leading-[1.45] whitespace-pre-wrap text-ink">{highlightJson(value)}</pre>
     </div>
   );
 }

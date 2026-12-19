@@ -64,7 +64,7 @@ export function RunHistory({ runs, loading, selectedId, onSelect, onNew }: Props
       <div className="px-3 pt-1 pb-3">
         <button
           type="button"
-          data-testid="new-question"
+          data-testid={selectedId ? undefined : "new-question"}
           onClick={onNew}
           className="flex w-full items-center justify-center gap-1.5 rounded-md border border-rule-strong bg-surface py-1.5 text-[13px] font-medium shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors hover:border-accent hover:text-accent"
         >

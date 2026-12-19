@@ -37,3 +37,7 @@ export function Spinner({ size = 14, className = '' }: { size?: number; classNam
     </svg>
   );
 }
+export const HistoryIcon = (p: IconProps) => <Svg {...p}><path d="M2 2v4h4M2 6a6 6 0 1 1 .3 5M8 5v3l2 1.5"/></Svg>;
+export const TrendIcon = (p: IconProps) => <Svg {...p}><path d="m1.5 4 5 5 3-3 5 6m-5 0h5V7"/></Svg>;
+export const UsersIcon = (p: IconProps) => <Svg {...p}><circle cx="6" cy="5" r="2.5"/><path d="M1 14c0-6 10-6 10 0M11 3a2.5 2.5 0 0 1 0 4.8M12 10c2 .4 3 2 3 4"/></Svg>;
+export const MoonIcon = (p: IconProps) => <Svg {...p}><path d="M14 9A6.2 6.2 0 0 1 7 2a6.2 6.2 0 1 0 7 7Z"/></Svg>;

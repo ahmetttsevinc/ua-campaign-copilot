@@ -294,7 +294,7 @@ Per-request logs are off because request headers can carry a visitor's key.
 
 **Every push to `main` deploys to production** through Cloudflare Workers Builds. It runs `pnpm ci:check` (types, lint,
 unit tests, build) and only then `pnpm ci:deploy` (database migrations, publish), so a failing check leaves the live
-site untouched. The E2E suite needs a browser and is not part of it: run `pnpm e2e` before pushing.
+site untouched. The result shows up as a check on the commit. The E2E suite needs a browser and is not part of it: run `pnpm e2e` before pushing.
 
 To set up your own copy, or deploy by hand:
 

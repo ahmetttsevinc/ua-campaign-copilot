@@ -1,35 +1,46 @@
 import type { ProviderName } from '@copilot/shared';
 import { useEffect, useState } from 'react';
 import { ApiRequestError } from './api/client';
-import { useCampaigns, useCreateRun, useHealth, useResumeRun, useRun, useRuns } from './api/hooks';
+import { useCampaigns, useCreateRun, useHealth, usePulse, useResumeRun, useRun, useRuns, useSampleRun } from './api/hooks';
 import { AnswerCard } from './components/AnswerCard';
-import { Landscape, SourceGuide } from './components/Landscape';
-import { ChatInput } from './components/ChatInput';
+import { ChatInput, type ProviderOption } from './components/ChatInput';
+import { EvidenceThread } from './components/EvidenceThread';
+import { DatabaseIcon, HistoryIcon, MoonIcon, PlusIcon, SparkIcon } from './components/icons';
+import { Landscape } from './components/Landscape';
 import { RunHistory } from './components/RunHistory';
+import { SourceGuide } from './components/SourceGuide';
 import { StepTrace } from './components/StepTrace';
 import { getApiKey } from './lib/apiKeys';
-import { DatabaseIcon, HistoryIcon, MoonIcon, SparkIcon, PlusIcon } from './components/icons';
 import { EvidenceProvider } from './lib/evidence';
+import { questionFor } from './lib/landscape';
 
-// The selected run lives in the URL hash so a reload or a shared link reopens it.
-function readRunFromHash(): string | null {
-  const m = /^#\/runs\/([0-9a-f-]{36})$/i.exec(window.location.hash);
-  return m?.[1] ?? null;
+const SAMPLE = 'sample';
+
+// What is open lives in the URL hash so a reload or a shared link reopens it.
+function readHash(): string | null {
+  if (window.location.hash === `#/${SAMPLE}`) return SAMPLE;
+  return /^#\/runs\/([0-9a-f-]{36})$/i.exec(window.location.hash)?.[1] ?? null;
 }
 
-function useSelectedRun(): [string | null, (id: string | null) => void] {
-  const [id, setId] = useState<string | null>(readRunFromHash);
+function useOpenAnswer(): [string | null, (id: string | null) => void] {
+  const [id, setId] = useState<string | null>(readHash);
   useEffect(() => {
-    const onHash = () => setId(readRunFromHash());
+    const onHash = () => setId(readHash());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const select = (next: string | null) => {
-    window.location.hash = next ? `/runs/${next}` : '';
+    window.location.hash = next === SAMPLE ? `/${SAMPLE}` : next ? `/runs/${next}` : '';
     setId(next);
   };
   return [id, select];
 }
+
+// Shown until the server answers, so typing can start at once. The server has the final say.
+const ASSUMED_PROVIDERS: ProviderOption[] = [
+  { name: 'anthropic', serverKey: false },
+  { name: 'nebius', serverKey: false },
+];
 
 const dataDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -41,17 +52,23 @@ function jump(id: string) {
 }
 
 export function App() {
-  const [selectedId, select] = useSelectedRun();
+  const [openId, select] = useOpenAnswer();
+  const isSample = openId === SAMPLE;
+  const selectedId = isSample ? null : openId;
+  const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
   const health = useHealth();
   const campaigns = useCampaigns();
   const runs = useRuns();
-  const run = useRun(selectedId);
+  const pulse = usePulse();
+  const liveRun = useRun(selectedId);
+  const sampleRun = useSampleRun(isSample);
+  const run = isSample ? sampleRun : liveRun;
   const createRun = useCreateRun((id) => select(id));
   const resumeRun = useResumeRun(selectedId);
 
   const serverDefault = health.data?.provider.name ?? 'anthropic';
   // The server decides what is offered (the scripted provider only when it runs on it) and which need a user key.
-  const providers = health.data?.providers ?? [];
+  const providers = health.data?.providers ?? ASSUMED_PROVIDERS;
 
   const submitError =
     createRun.error instanceof ApiRequestError
@@ -74,7 +91,7 @@ export function App() {
   }, [dark]);
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [selectedId]);
+  }, [openId]);
 
   function reset() {
     select(null);
@@ -87,6 +104,39 @@ export function App() {
       }
     });
   }
+
+  const openSample = () => select(SAMPLE);
+  const composer = (
+    <div className="entry">
+      <ChatInput
+        runId={openId}
+        compact={openId !== null}
+        providers={providers}
+        defaultProvider={serverDefault}
+        submitting={createRun.isPending}
+        error={submitError}
+        draft={draft}
+        onSubmit={(question, provider, apiKey) => createRun.mutate({ body: { question, provider }, apiKey })}
+        {...(isSample ? {} : { onOpenSample: openSample })}
+      />
+      {health.isError && (
+        <p role="alert" className="mt-3 rounded-xl border border-neg/30 bg-neg-wash px-4 py-3 text-neg">
+          Copilot could not connect to the server.{' '}
+          <button
+            className="underline"
+            onClick={() => {
+              void health.refetch();
+              void campaigns.refetch();
+              void pulse.refetch();
+              void runs.refetch();
+            }}
+          >
+            Try again
+          </button>
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <EvidenceProvider>
@@ -106,7 +156,7 @@ export function App() {
             </span>
             UA Campaign Copilot
           </button>
-          {selectedId ? (
+          {openId ? (
             <button onClick={reset} data-testid="new-question" aria-label="New question">
               <PlusIcon />
               <span>New question</span>
@@ -137,14 +187,55 @@ export function App() {
           </button>
         </nav>
       </header>
-      <main className={selectedId ? 'workspace wrap' : 'home'}>
-        <div className={selectedId ? 'analysis' : 'wrap'}>
-          {!selectedId && (
+
+      {openId ? (
+        <main className="answer-page">
+          <div className="horizon" aria-hidden>
+            <Landscape pulse={pulse.data} pinned={run.data?.finalAnswer?.findings.map((f) => f.campaignId) ?? []} />
+          </div>
+          <div className="workspace wrap">
+            <div className="analysis">
+              {isSample && run.data && (
+                <p data-testid="sample-note" className="sample-note">
+                  {run.data.provider === 'fake'
+                    ? 'This is a sample. The queries and numbers are real results from the demo data; the wording was written in advance, not by a model.'
+                    : 'This is a sample: a real answer, recorded earlier on the demo data.'}
+                </p>
+              )}
+              {run.isLoading && <p className="text-muted">Loading the answer…</p>}
+              {run.isError && (
+                <p role="alert" className="text-neg">
+                  This answer could not be loaded. It may have been deleted.
+                </p>
+              )}
+              {run.data && (
+                <AnswerCard
+                  run={run.data}
+                  {...(isSample
+                    ? {}
+                    : {
+                        resume: {
+                          // Resume needs the same user key again if the server has none for this provider.
+                          onResume: () => resumeRun.mutate(getApiKey(run.data.provider as ProviderName)),
+                          resuming: resumeRun.isPending,
+                          error: resumeRun.error ? resumeRun.error.message : null,
+                        },
+                      })}
+                />
+              )}
+              {composer}
+            </div>
+            <aside className="trace">
+              <StepTrace run={run.data} />
+            </aside>
+          </div>
+          <EvidenceThread />
+        </main>
+      ) : (
+        <main className="home">
+          <div className="wrap">
             <section className="hero">
               <div className="intro">
-                <div className="eyebrow">
-                  <i /> Campaign intelligence
-                </div>
                 <h1>
                   What changed,
                   <br />
@@ -152,69 +243,14 @@ export function App() {
                 </h1>
                 <p>Ask about your acquisition campaigns in plain language. Get answers backed by evidence from three data sources.</p>
               </div>
-              <Landscape />
+              <Landscape pulse={pulse.data} replay onPick={(p) => setDraft({ text: questionFor(p), nonce: Date.now() })} />
             </section>
-          )}
-          {selectedId && <h1 className="sr-only">Campaign analysis</h1>}
-          <div className="entry">
-            {health.isLoading && (
-              <div className="composer skeleton" role="status">
-                Connecting to Copilot…
-              </div>
-            )}
-            {health.data && (
-              <ChatInput
-                key={serverDefault}
-                runId={selectedId}
-                compact={selectedId !== null}
-                providers={providers}
-                defaultProvider={serverDefault}
-                submitting={createRun.isPending}
-                error={submitError}
-                onSubmit={(question, provider, apiKey) => createRun.mutate({ body: { question, provider }, apiKey })}
-              />
-            )}
-            {health.isError && (
-              <p role="alert" className="rounded-lg border border-neg/30 bg-neg-wash px-4 py-3 text-[13px] text-neg">
-                Copilot could not connect to the server.{' '}
-                <button
-                  className="underline"
-                  onClick={() => {
-                    void health.refetch();
-                    void campaigns.refetch();
-                    void runs.refetch();
-                  }}
-                >
-                  Try again
-                </button>
-              </p>
-            )}
+            {composer}
           </div>
-          {selectedId && run.isLoading && <p className="text-[13px] text-muted">Loading run…</p>}
-          {selectedId && run.isError && (
-            <p role="alert" className="text-[13px] text-neg">
-              This run could not be loaded. It may have been deleted.
-            </p>
-          )}
-          {run.data && (
-            <AnswerCard
-              run={run.data}
-              resume={{
-                // Resume needs the same user key again if the server has none for this provider.
-                onResume: () => resumeRun.mutate(getApiKey(run.data.provider as ProviderName)),
-                resuming: resumeRun.isPending,
-                error: resumeRun.error ? resumeRun.error.message : null,
-              }}
-            />
-          )}
-        </div>
-        {selectedId && (
-          <aside className="trace">
-            <StepTrace run={run.data} />
-          </aside>
-        )}
-      </main>
-      {!selectedId && <SourceGuide />}
+          <SourceGuide onOpenSample={openSample} />
+        </main>
+      )}
+
       <section id="history" className="wrap" aria-labelledby="history-heading" tabIndex={-1}>
         <h2 id="history-heading">Question history</h2>
         <p data-testid="data-context" className="text-muted">
@@ -229,7 +265,6 @@ export function App() {
             select(id);
             window.scrollTo(0, 0);
           }}
-          onNew={reset}
         />
       </section>
     </EvidenceProvider>

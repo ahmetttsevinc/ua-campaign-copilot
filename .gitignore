@@ -4,8 +4,7 @@ dist/
 *.log
 evals/reports/*
 !evals/reports/.gitkeep
-apps/api/data/*.csv
-apps/api/data/*.json
-!apps/api/data/.gitkeep
 playwright-report/
 test-results/
+.wrangler/
+apps/api/data/

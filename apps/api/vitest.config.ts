@@ -1,10 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-  test: {
-    include: ['test/**/*.test.ts'],
-    globalSetup: ['test/globalSetup.ts'],
-    // DB-backed tests share one seeded database; running files serially keeps them independent.
-    fileParallelism: false,
-  },
+  // Every file opens its own in-memory database, so files can run in parallel.
+  test: { include: ['test/**/*.test.ts'], hookTimeout: 30_000 },
 });

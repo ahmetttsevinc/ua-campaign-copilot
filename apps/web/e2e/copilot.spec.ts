@@ -13,15 +13,21 @@ async function ask(page: Page) {
 
 test('asks a question, streams steps live, and shows a grounded answer with findings', async ({ page }) => {
   await page.goto('/');
+  // The scripted run lasts about a second, so polling for its middle would be a race. The page
+  // records how many steps it showed before the run finished instead.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (!document.querySelector('[data-testid=answer-card][data-status=running]')) return;
+      const shown = document.querySelectorAll('[data-testid=trace-step]').length;
+      document.body.dataset.liveSteps = String(Math.max(shown, Number(document.body.dataset.liveSteps ?? 0)));
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-status'] });
+  });
   await ask(page);
 
   const card = page.getByTestId('answer-card');
-  await expect(card).toHaveAttribute('data-status', 'running');
-  // Steps arrive over SSE while the run is still going.
-  await expect(page.getByTestId('trace-step').first()).toBeVisible();
-  await expect(card).toHaveAttribute('data-status', 'running');
-
   await expect(card).toHaveAttribute('data-status', 'completed', { timeout: 15_000 });
+  // Steps arrived over SSE while the run was still going.
+  expect(Number(await page.evaluate(() => document.body.dataset.liveSteps))).toBeGreaterThan(0);
   await expect(page.getByTestId('trace-step')).toHaveCount(5);
   await expect(page.getByTestId('answer-summary')).toContainText('click-injection');
   await expect(page.getByTestId('confidence-badge')).toHaveAttribute('data-confidence', 'high');
@@ -39,6 +45,7 @@ test('asks a question, streams steps live, and shows a grounded answer with find
   const step = page.locator('[data-testid=trace-step][data-step-number="2"]');
   await link.hover();
   await expect(step).toHaveAttribute('data-highlighted', 'true');
+  await expect(page.getByTestId('evidence-thread')).toBeVisible();
   await link.click();
   await expect(step.locator('details')).toHaveAttribute('open', '');
   await expect(step).toContainText('Compared two periods');
@@ -66,7 +73,7 @@ test('lists runs in history and reopens them, also after a reload', async ({ pag
 });
 
 test('a crashed run shows Resume and completes without repeating finished tools', async ({ page }) => {
-  await page.goto(`http://localhost:${PORTS.crashWeb}/`);
+  await page.goto(`http://localhost:${PORTS.crash}/`);
   await ask(page);
 
   const card = page.getByTestId('answer-card');
@@ -87,7 +94,7 @@ test('a crashed run shows Resume and completes without repeating finished tools'
 });
 
 test('the API rejects invalid questions with the shared error shape', async ({ request }) => {
-  const bad = await request.post('http://localhost:3101/runs', { data: { question: 'x' } });
+  const bad = await request.post('/api/runs', { data: { question: 'x' } });
   expect(bad.status()).toBe(400);
   expect((await bad.json()).error.code).toBe('validation_error');
 });

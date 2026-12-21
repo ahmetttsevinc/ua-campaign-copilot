@@ -1,6 +1,7 @@
 import { HealthResponse } from '@copilot/shared';
 import { sql } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
+import type { Hono } from 'hono';
+import type { AppDeps } from '../app.js';
 import type { Config } from '../config.js';
 
 export function providerStatus(config: Config): HealthResponse['provider'] {
@@ -18,12 +19,11 @@ export function providerStatus(config: Config): HealthResponse['provider'] {
   }
 }
 
-export async function healthRoutes(app: FastifyInstance) {
-  app.get('/health', async (_req, reply) => {
-    const { db, config } = app.deps;
+export function healthRoutes(app: Hono, { db, config }: AppDeps) {
+  app.get('/health', async (c) => {
     let dbStatus: HealthResponse['db'];
     try {
-      await db.execute(sql`select 1`);
+      await db.run(sql`select 1`);
       dbStatus = { ok: true };
     } catch (err) {
       dbStatus = { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -40,6 +40,6 @@ export async function healthRoutes(app: FastifyInstance) {
         return { name, model: p.model, serverKey: p.configured };
       }),
     });
-    return reply.status(dbStatus.ok ? 200 : 503).send(body);
+    return c.json(body, dbStatus.ok ? 200 : 503);
   });
 }

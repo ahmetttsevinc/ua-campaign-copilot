@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../src/config.js';
 
-const base = { DATABASE_URL: 'postgres://u:p@localhost:5432/db' };
+const base = {};
 
 describe('parseConfig', () => {
   it('applies PRD defaults', () => {
@@ -12,11 +12,6 @@ describe('parseConfig', () => {
     expect(c.TOOL_TIMEOUT_MS).toBe(5_000);
     expect(c.ATTRIBUTION_FAILURE_RATE).toBe(0.1);
     expect(c.KILL_AFTER_STEP).toBeUndefined();
-  });
-
-  it('binds to PORT when the host provides one and API_PORT is unset', () => {
-    expect(parseConfig({ ...base, LLM_PROVIDER: 'fake', PORT: '10000' }).API_PORT).toBe(10000);
-    expect(parseConfig({ ...base, LLM_PROVIDER: 'fake', PORT: '10000', API_PORT: '3001' }).API_PORT).toBe(3001);
   });
 
   it('treats empty strings from .env as unset', () => {
@@ -39,9 +34,8 @@ describe('parseConfig', () => {
     expect(nebius.NEBIUS_MODEL).toBe('Qwen/Qwen3-235B-A22B-Instruct-2507');
   });
 
-  it('rejects a missing or malformed DATABASE_URL', () => {
-    expect(() => parseConfig({ LLM_PROVIDER: 'fake' })).toThrow(/DATABASE_URL/);
-    expect(() => parseConfig({ LLM_PROVIDER: 'fake', DATABASE_URL: 'mysql://x' })).toThrow(/DATABASE_URL/);
+  it('ignores bindings that are not plain variables', () => {
+    expect(parseConfig({ ...base, LLM_PROVIDER: 'fake', DB: {}, RUNS: {} })).not.toHaveProperty('DB');
   });
 
   it('rejects invalid numbers and ranges', () => {

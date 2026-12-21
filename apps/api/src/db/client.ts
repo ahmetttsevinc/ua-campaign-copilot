@@ -1,13 +1,9 @@
-import { drizzle } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
+import type { D1Database } from '@cloudflare/workers-types';
+import { drizzle } from 'drizzle-orm/d1';
 import * as schema from './schema.js';
 
-export function createDb(url: string) {
-  // max 10 is plenty for one process; keeps the dev container from running out of slots during tests.
-  const sql = postgres(url, { max: 10, onnotice: () => undefined });
-  const db = drizzle(sql, { schema });
-  return { db, sql };
+export function createDb(d1: D1Database) {
+  return drizzle(d1, { schema });
 }
 
-export type Db = ReturnType<typeof createDb>['db'];
-export type Sql = ReturnType<typeof createDb>['sql'];
+export type Db = ReturnType<typeof createDb>;

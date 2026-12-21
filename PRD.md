@@ -1,5 +1,8 @@
 # PRD: UA Campaign Copilot
 
+> **Update, December 2026:** the app moved to Cloudflare. Where this document says Fastify, Postgres and Docker, the code
+> now uses Hono on a Worker, D1 and Durable Objects. See `README.md` for the current architecture.
+
 **Status:** Implemented
 **Audience of this document:** the implementation agent (Claude Code) and maintainers of the project
 

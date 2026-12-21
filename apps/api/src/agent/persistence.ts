@@ -1,10 +1,12 @@
 import { type AgentRun, type AgentRunSummary, type AgentStep, FinalAnswer, type RunStatus, type StepType } from '@copilot/shared';
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { agentRuns, agentSteps } from '../db/schema.js';
 
 type RunRow = typeof agentRuns.$inferSelect;
 type StepRow = typeof agentSteps.$inferSelect;
+
+const MICROS = 1_000_000;
 
 export function toRunSummary(r: RunRow): AgentRunSummary {
   return {
@@ -17,7 +19,7 @@ export function toRunSummary(r: RunRow): AgentRunSummary {
     error: r.error,
     totalInputTokens: r.totalInputTokens,
     totalOutputTokens: r.totalOutputTokens,
-    totalCostUsd: Number(r.totalCostUsd),
+    totalCostUsd: r.totalCostMicros / MICROS,
     totalLatencyMs: r.totalLatencyMs,
     retries: r.retries,
     repairs: r.repairs,
@@ -38,7 +40,7 @@ export function toStep(s: StepRow): AgentStep {
     isError: s.isError,
     inputTokens: s.inputTokens,
     outputTokens: s.outputTokens,
-    costUsd: Number(s.costUsd),
+    costUsd: s.costMicros / MICROS,
     latencyMs: s.latencyMs,
     createdAt: s.createdAt.toISOString(),
   };
@@ -46,7 +48,7 @@ export function toStep(s: StepRow): AgentStep {
 
 export async function createRun(
   db: Db,
-  r: { question: string; provider: string; model: string; promptVersion: string },
+  r: { id?: string; question: string; provider: string; model: string; promptVersion: string },
 ): Promise<RunRow> {
   const [row] = await db.insert(agentRuns).values({ ...r, status: 'running' }).returning();
   if (!row) throw new Error('Failed to create run');
@@ -77,12 +79,13 @@ export interface NewStep {
 }
 
 /**
- * Inserts a step and bumps the run's running totals in one transaction, so totals never
- * disagree with the steps that produced them, even after a crash.
+ * Inserts a step and bumps the run's running totals in one batch. D1 runs a batch as a single
+ * transaction, so totals never disagree with the steps that produced them, even after a crash.
  */
 export async function appendStep(db: Db, step: NewStep, extra: { retries?: number } = {}): Promise<StepRow> {
-  return db.transaction(async (tx) => {
-    const [row] = await tx
+  const costMicros = Math.round((step.costUsd ?? 0) * MICROS);
+  const [rows] = await db.batch([
+    db
       .insert(agentSteps)
       .values({
         runId: step.runId,
@@ -94,23 +97,24 @@ export async function appendStep(db: Db, step: NewStep, extra: { retries?: numbe
         isError: step.isError ?? false,
         inputTokens: step.inputTokens ?? 0,
         outputTokens: step.outputTokens ?? 0,
-        costUsd: (step.costUsd ?? 0).toFixed(6),
+        costMicros,
         latencyMs: step.latencyMs,
       })
-      .returning();
-    if (!row) throw new Error('Failed to insert step');
-    await tx
+      .returning(),
+    db
       .update(agentRuns)
       .set({
         totalInputTokens: sql`${agentRuns.totalInputTokens} + ${step.inputTokens ?? 0}`,
         totalOutputTokens: sql`${agentRuns.totalOutputTokens} + ${step.outputTokens ?? 0}`,
-        totalCostUsd: sql`${agentRuns.totalCostUsd} + ${(step.costUsd ?? 0).toFixed(6)}::numeric`,
+        totalCostMicros: sql`${agentRuns.totalCostMicros} + ${costMicros}`,
         retries: sql`${agentRuns.retries} + ${extra.retries ?? 0}`,
         repairs: sql`${agentRuns.repairs} + ${step.type === 'repair' ? 1 : 0}`,
       })
-      .where(eq(agentRuns.id, step.runId));
-    return row;
-  });
+      .where(eq(agentRuns.id, step.runId)),
+  ]);
+  const row = rows[0];
+  if (!row) throw new Error('Failed to insert step');
+  return row;
 }
 
 export async function addRetries(db: Db, runId: string, retries: number): Promise<void> {
@@ -140,17 +144,17 @@ export async function finishRun(
 }
 
 /**
- * Called once at server start. A run still marked "running" belongs to a process that died
- * mid-run (single API process assumed), so it becomes a failed, resumable run instead of
- * spinning forever in the UI.
+ * Turns a run that is still marked "running" into a failed, resumable one. The caller must know
+ * that nothing is executing it (its Durable Object was restarted mid-run); otherwise the UI
+ * would wait for it forever. Returns false when the run had already ended.
  */
-export async function failOrphanedRuns(db: Db): Promise<number> {
+export async function failInterruptedRun(db: Db, runId: string): Promise<boolean> {
   const rows = await db
     .update(agentRuns)
-    .set({ status: 'failed', error: 'Interrupted: the server stopped while this run was in progress. Resume to continue.', completedAt: new Date() })
-    .where(eq(agentRuns.status, 'running'))
+    .set({ status: 'failed', error: 'Interrupted: the server restarted while this run was in progress. Resume to continue.', completedAt: new Date() })
+    .where(and(eq(agentRuns.id, runId), eq(agentRuns.status, 'running')))
     .returning({ id: agentRuns.id });
-  return rows.length;
+  return rows.length > 0;
 }
 
 export async function listRuns(db: Db, limit: number): Promise<AgentRunSummary[]> {

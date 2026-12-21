@@ -1,6 +1,5 @@
 import type { AgentRunSummary } from '@copilot/shared';
 import { formatUsd, PROVIDER_LABELS } from '../lib/format';
-import { PlusIcon } from './icons';
 import { StatusBadge } from './StatusBadge';
 
 interface Props {
@@ -8,7 +7,6 @@ interface Props {
   loading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  onNew: () => void;
 }
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
@@ -58,27 +56,16 @@ function Item({ r, selected, onSelect }: { r: AgentRunSummary; selected: boolean
   );
 }
 
-export function RunHistory({ runs, loading, selectedId, onSelect, onNew }: Props) {
+export function RunHistory({ runs, loading, selectedId, onSelect }: Props) {
   return (
-    <nav aria-label="Past questions" className="flex h-full min-h-0 flex-col">
-      <div className="px-3 pt-1 pb-3">
-        <button
-          type="button"
-          data-testid={selectedId ? undefined : "new-question"}
-          onClick={onNew}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-rule-strong bg-surface py-1.5 text-[13px] font-medium shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors hover:border-accent hover:text-accent"
-        >
-          <PlusIcon size={14} />
-          New question
-        </button>
-      </div>
-      <div data-testid="run-history" className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 pb-4">
-        {loading && <p className="px-2.5 text-[13px] text-muted">Loading…</p>}
-        {runs?.length === 0 && <p className="px-2.5 text-[13px] text-muted">Questions you ask will appear here.</p>}
+    <nav aria-label="Past questions" className="mt-7">
+      <div data-testid="run-history" className="space-y-7">
+        {loading && <p className="text-muted">Loading…</p>}
+        {runs?.length === 0 && <p className="text-muted">Nothing asked yet. Answers are saved here so you can reopen them.</p>}
         {runs &&
           groups(runs).map((g) => (
             <section key={g.label} aria-label={g.label}>
-              <h2 className="px-2.5 pb-1 text-xs font-medium text-faint">{g.label}</h2>
+              <h3 className="pb-2 text-[13px] font-medium text-muted">{g.label}</h3>
               <ol className="space-y-0.5">
                 {g.runs.map((r) => (
                   <Item key={r.id} r={r} selected={r.id === selectedId} onSelect={() => onSelect(r.id)} />

@@ -1,11 +1,12 @@
 import type { z } from 'zod';
 import type { Db } from '../db/client.js';
+import type { AttributionApi } from '../sources/attributionMock/client.js';
 import type { FraudStore } from '../sources/fraudCsv/loader.js';
 
 export interface ToolContext {
   db: Db;
   fraud: FraudStore;
-  attributionBaseUrl: string;
+  attribution: AttributionApi;
   /** Aborted when the tool exceeds its timeout, so in-flight HTTP calls stop too. */
   signal: AbortSignal;
   /**

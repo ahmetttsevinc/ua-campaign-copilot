@@ -1,0 +1,7 @@
+{
+  // The Worker entry point is checked against the Workers runtime types; everything else in this
+  // package also runs in Node (tests, evals, CLIs) and is covered by tsconfig.json.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["@cloudflare/workers-types", "node"] },
+  "include": ["src/worker.ts"]
+}

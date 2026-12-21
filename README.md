@@ -5,19 +5,19 @@ biggest ROAS drop last week, and why?"*, and an agent answers by querying three 
 campaign database, an external attribution provider, and a fraud vendor's export. Every number in the answer links back
 to the step and the system it came from.
 
-**Live demo: https://ua-campaign-copilot.vercel.app**
+**Live demo: https://ua-campaign-copilot.asevinc.com**
 
-> Bring your own key: pick Claude or Nebius and paste an API key into the app. It stays in your browser tab and is never
-> stored on the server. The demo runs on free hosting, so the first request after a quiet period can take about a minute.
+> No key? Open **See a sample answer**. To ask your own questions, pick Claude or Nebius and paste an API key into the
+> app. It stays in your browser tab and is never stored on the server.
 
 ![The answer view: summary, findings with before and after values, caveats, and the step-by-step trace on the right](docs/hero.png)
 
 ## Why it exists
 
-A UA manager running dozens of campaigns spends hours every week explaining performance changes. The data she needs is
+A UA manager running dozens of campaigns spends hours every week explaining performance changes. The data they need is
 split across systems that do not even agree on campaign IDs: spend and revenue live in the company database, installs
 and retention in the attribution provider, fraud signals in a vendor's daily file. Joining them by hand is slow and
-error prone, and an AI answer is only useful if she can check where each number came from.
+error prone, and an AI answer is only useful if they can check where each number came from.
 
 UA Campaign Copilot does the joining and the explaining, and shows its work.
 
@@ -25,31 +25,32 @@ UA Campaign Copilot does the joining and the explaining, and shows its work.
 
 ### 1. Ask a question
 
-Type a question or pick an example, and choose the model. If the server has no key for that model, the app asks for one.
+The landscape is live data: each peak is a campaign, its height is ROAS, and it moves from the week before to last week.
+Campaigns that changed by 15% or more are pinned. Pick a peak, an example, or type a question. If the server has no key
+for the chosen model, the app asks for one.
 
-![Ask screen with model switch, API key field, example questions and the three data sources](docs/ask.png)
+![Home screen: headline, campaign landscape with two pinned ROAS drops, question box and example questions](docs/ask.png)
 
 ### 2. Watch the agent work
 
 Steps stream in live. Round nodes are model decisions; square nodes are reads from a data source, each labelled with
-the system it touched. Here the model asked for a period comparison and two fraud checks at once: the fraud checks have
-finished while the comparison is still running.
+the system it touched. Totals for time, tokens and cost update as it goes.
 
-![A run in progress: completed steps with source badges, one step still running, live totals](docs/running.png)
+![A run in progress: three completed steps with source badges and live totals](docs/running.png)
 
 ### 3. Read the answer
 
 Findings lead with the numbers: before → after, a small comparison bar, and the change coloured by meaning (a ROAS
 drop is red, a CPI drop is green). Each cause has a one-line headline and expands to the full explanation.
 
-![Findings table: campaign, metric, before and after, change, likely cause and evidence links](docs/findings.png)
+![Findings: size of the change, before and after, likely cause and evidence links](docs/findings.png)
 
 ### 4. Check where every number came from
 
-Each finding cites the steps that produced it. Hovering `step 4` highlights that step in the trace; clicking opens it
-with the exact tool input and output. Steps cited by the answer carry a **Cited** badge.
+Each finding cites the steps that produced it. Hovering `Fraud vendor, step 4` draws a line to that step in the trace;
+clicking opens it with the exact tool input and output. Steps cited by the answer carry a **Cited** badge.
 
-![Clicking "step 4" opens the fraud-signals step with its input and output JSON](docs/provenance-open.png)
+![Clicking the step 4 link opens the fraud-signals step with its input and output JSON](docs/provenance-open.png)
 
 ### 5. Survive failures
 
@@ -66,12 +67,12 @@ It also has a dark mode, which follows the system setting.
 
 ```mermaid
 flowchart LR
-  subgraph Web["Web app: React, TanStack Query (Vercel)"]
-    UI[Question box, answer, findings] -->|POST /runs| API
-    Trace[Step trace] -->|SSE /runs/:id/events| API
+  subgraph Web["Web app: React, TanStack Query, three.js"]
+    UI[Question box, answer, findings] -->|POST /api/runs| API
+    Trace[Step trace] -->|SSE /api/runs/:id/events| API
   end
 
-  subgraph API["API: Fastify (Render)"]
+  subgraph API["Cloudflare Worker: Hono, one Durable Object per run"]
     Routes[routes] --> Loop
     Loop["agent/loop.ts<br/>hand-written agent loop"] -->|chat| Provider{{LLMProvider}}
     Provider --> Anthropic[AnthropicProvider<br/>claude-haiku-5-5]
@@ -82,8 +83,8 @@ flowchart LR
     Loop -->|events| Bus[EventBus] --> Routes
   end
 
-  Tools --> PG[(Postgres:<br/>campaigns, daily metrics,<br/>ID mappings)]
-  Tools -->|HTTP, retries, deadline| Mock[Attribution API<br/>own IDs, latency, 503s]
+  Tools --> PG[(D1:<br/>campaigns, daily metrics,<br/>ID mappings)]
+  Tools -->|HTTP requests, retries, deadline| Mock[Attribution API<br/>own IDs, latency, 503s]
   Tools --> CSV[Fraud vendor CSV]
 ```
 
@@ -95,11 +96,11 @@ sequenceDiagram
   actor U as UA manager
   participant W as Web app
   participant A as API and agent loop
-  participant DB as Postgres
+  participant DB as D1
   participant L as LLM
   participant T as Tools and sources
   U->>W: Ask a question (optional API key)
-  W->>A: POST /runs
+  W->>A: POST /api/runs
   A->>DB: Create run
   A-->>W: 202 with runId
   W->>A: Open SSE stream
@@ -138,10 +139,10 @@ and in the tools.
 
 | Tool | Source | Purpose |
 |---|---|---|
-| `list_campaigns` | Postgres | Find campaigns by filters or by name (`search`), check status and last active date |
-| `get_campaign_metrics` | Postgres | Totals or daily spend, clicks, installs, revenue, CPI, ROAS |
-| `compare_campaign_periods` | Postgres | Before/after values with absolute and % changes, ranked by a metric |
-| `resolve_campaign_id` | Postgres mapping | `cmp_...` <-> `af_...`: the sources disagree on IDs |
+| `list_campaigns` | D1 | Find campaigns by filters or by name (`search`), check status and last active date |
+| `get_campaign_metrics` | D1 | Totals or daily spend, clicks, installs, revenue, CPI, ROAS |
+| `compare_campaign_periods` | D1 | Before/after values with absolute and % changes, ranked by a metric |
+| `resolve_campaign_id` | D1 mapping | `cmp_...` <-> `af_...`: the sources disagree on IDs |
 | `get_attribution_data` | Attribution API over HTTP | Attributed installs, D1/D7 retention, purchases, discrepancy vs internal installs |
 | `get_fraud_signals` | Vendor CSV | Suspicious install rate, click-to-install time, flagged sub-publishers, ready-made flags |
 
@@ -178,8 +179,8 @@ week" always means the same dates. Six documented scenarios are injected and ser
    output lower confidence to `low`, and missing data is always reported in the caveats.
 4. **Persist before proceed.** Every LLM call, tool call and repair is a row in `agent_steps`, written before the next
    LLM call. New and resumed runs share one code path that rebuilds state from those rows, so a crash anywhere is
-   resumable and completed tool calls never run again. Runs left "running" by a dead server are marked resumable on the
-   next start.
+   resumable and completed tool calls never run again. Each run lives in its own
+   Durable Object; an alarm marks a run that was cut off as resumable, even if nobody has the page open.
 5. **Deterministic seed with documented anomalies.** `scenarios.ts` holds both the injection parameters and the
    expected findings, and is imported by the seed, the tests and the evals.
 6. **FakeProvider for deterministic agent tests.** A scripted `LLMProvider` drives the loop tests (happy path, invalid
@@ -197,8 +198,9 @@ Other decisions worth knowing:
 - **Vendor outages degrade instead of failing.** The attribution tool retries each campaign and stops waiting shortly
   before the tool timeout, returning partial results plus `dataGaps` rather than being killed and losing everything.
 - **zod 4's `z.toJSONSchema`** generates the tool schemas (`zod-to-json-schema` does not support zod 4).
-- **Evals and E2E use their own freshly seeded databases** (`copilot_eval`, `copilot_e2e`), so they are repeatable and
-  never touch dev data or history.
+- **Tests, evals and E2E use their own freshly seeded databases**, so they are repeatable and never touch dev data or
+  history. Unit tests and evals run on an in-memory D1.
+- **Money is stored as integers** (cents, and micro-dollars for model costs), because SQLite has no decimal type.
 
 ## Evals
 
@@ -247,61 +249,59 @@ Results vary a little between runs because the models are not deterministic. Re-
 
 | Layer | Tool | Count | Scope |
 |---|---|---|---|
-| API | Vitest + Fastify `inject` | 132 | Seed and scenarios, each tool against the seeded DB, attribution API faults, fraud CSV loader, retry classification, pricing, both provider adapters, repair, grounding, data gaps, budgets, the agent loop with `FakeProvider` (incl. resume), routes, SSE, per-request keys |
-| Web | Vitest + Testing Library | 23 | SSE event reducer, formatting and sentiment, findings and cause expander, step trace and evidence links, answer states, resume button, API key field |
+| API | Vitest on in-memory D1 | 135 | Seed and scenarios, each tool against the seeded DB, attribution API faults, fraud CSV loader, retry classification, pricing, both provider adapters, repair, grounding, data gaps, budgets, the agent loop with `FakeProvider` (incl. resume), routes, SSE, per-request keys |
+| Web | Vitest + Testing Library | 31 | SSE event reducer, formatting and sentiment, findings and cause expander, step trace and evidence links, answer states, resume button, API key field, landscape layout, sample answer |
 | Evals | Vitest | 11 | The scorers themselves |
-| E2E | Playwright | 4 | Ask, live steps, answer and findings, provenance links, history and reload, crash then Resume, API error shape |
+| E2E | Playwright | 7 | Ask, live steps, answer and findings, provenance links, history and reload, crash then Resume, API error shape, campaign to question, sample answer with the API down, 320 px phone |
 
-The E2E suite starts its own API and web servers with the scripted provider and a fresh `copilot_e2e` database. It uses
-the installed Google Chrome; set `PW_BUNDLED=1` after `npx playwright install chromium` to use Playwright's Chromium.
+The E2E suite runs the real Worker locally with the scripted provider and fresh databases. It uses the installed Google Chrome; set `PW_BUNDLED=1` after `npx playwright install chromium` to use Playwright's Chromium.
 
 ## Run it locally
 
 ```bash
 cp .env.example .env               # optional: add ANTHROPIC_API_KEY / NEBIUS_API_KEY (or enter a key in the app)
-docker compose up -d               # Postgres 16 (+ a copilot_test database for Vitest)
 pnpm install
-pnpm db:migrate && pnpm db:seed
-pnpm dev                           # API on :3001, web app on http://localhost:5173
+pnpm db:migrate && pnpm db:seed    # local D1, no Docker needed
+pnpm dev                           # Worker on :3001, web app on http://localhost:5173
 ```
 
 | Command | What it does |
 |---|---|
-| `pnpm test` | Unit and integration tests for the API, web and eval scorers (Vitest, needs Postgres) |
-| `pnpm e2e` | Playwright end-to-end tests against real servers with the scripted `FakeProvider` |
+| `pnpm test` | Unit and integration tests for the API, web and eval scorers (Vitest) |
+| `pnpm e2e` | Playwright end-to-end tests against the real Worker with the scripted `FakeProvider` |
 | `pnpm eval --provider all [--judge]` | Eval suite against real models; writes `evals/reports/<timestamp>.md` and `.json` |
 | `pnpm typecheck && pnpm lint` | Strict TypeScript and ESLint across the workspace |
 | `pnpm ask "<question>" [--provider nebius]` | Ask the running API from the terminal and follow the run live |
 | `pnpm tool <name> '<json>'` | Run a single agent tool against the dev database |
 | `pnpm db:reset` | Drop, migrate and reseed the dev database |
+| `pnpm sample:record <provider>` | Record the sample answer again (`anthropic`, `nebius` or `fake`) |
 
 **Durability demos:**
 
 ```bash
-KILL_AFTER_STEP=3 pnpm dev            # every run crashes right after step 3; click Resume to finish it
-ATTRIBUTION_FAILURE_RATE=1 pnpm dev   # the attribution API is down; the answer reports the data gap
+npx wrangler dev --port 3001 --var KILL_AFTER_STEP:3 --var NODE_ENV:development          # every run crashes right after step 3; click Resume to finish it
+npx wrangler dev --port 3001 --var ATTRIBUTION_FAILURE_RATE:1 --var NODE_ENV:development # the attribution API is down; the answer reports the data gap
 ```
 
 Stopping the server mid-run and starting it again also gives the Resume button.
 
 ## Deployment
 
-The live demo runs on free tiers:
+One Cloudflare Worker serves the web app and the API from the same origin, so there is no cold start and no CORS.
+[`wrangler.jsonc`](wrangler.jsonc) describes all of it: static assets, the D1 database, the Durable Object that runs
+the agent, and the custom domain. No API keys are configured on purpose: the app is public, so visitors enter their own.
+Per-request logs are off because request headers can carry a visitor's key.
 
-- **API and database on Render.** [`render.yaml`](render.yaml) describes the API (Node web service) and a Postgres
-  database. On every boot the API runs migrations and the deterministic seed (which also writes the vendor files), then
-  starts. No API keys are configured on purpose: the app is public, so users enter their own.
-- **Web app on Vercel.** [`vercel.json`](vercel.json) builds `apps/web` and rewrites `/api/*` to the Render API, so the
-  browser only talks to one origin (no CORS) and the live step stream passes straight through. The same config lives in
-  [`apps/web/vercel.json`](apps/web/vercel.json), so it works whether the Vercel project's root is the repository root
-  or `apps/web`.
-
-To deploy your own copy: create the Render services from `render.yaml` (or by hand with the same build and start
-commands), point the rewrite destination in `vercel.json` at your Render URL, and import the repository in Vercel.
+```bash
+npx wrangler login
+npx wrangler d1 create ua-campaign-copilot   # first time only; put the id in wrangler.jsonc
+pnpm deploy:db                               # migrations and demo data
+pnpm run deploy                              # build and publish
+```
 
 ## Configuration
 
-All variables are validated with zod at startup (`apps/api/src/config.ts`); the server refuses to start with a clear
+All variables are validated with zod (`apps/api/src/config.ts`); the server refuses requests with a clear
 message if something is invalid. API keys are the one exception: they may be missing. See [`.env.example`](.env.example).
 
 | Variable | Default | Notes |
@@ -314,13 +314,12 @@ message if something is invalid. API keys are the one exception: they may be mis
 | `TOOL_TIMEOUT_MS` / `MAX_RETRIES` | 5000 / 3 | Per tool call / per LLM call |
 | `ATTRIBUTION_FAILURE_RATE`, `ATTRIBUTION_LATENCY_MS_MIN/MAX` | 0.1, 200 to 800 | Fault injection in the attribution API |
 | `KILL_AFTER_STEP` | unset | Dev-only crash simulation, rejected in production |
-| `PORT` / `API_PORT` | 3001 | The API binds to `PORT` when the host provides one |
 
 ## Project layout
 
 ```
 packages/shared   zod schemas shared by API, web and evals (tools, runs, events, final answer)
-apps/api          Fastify API: agent loop, LLM providers, tools, data sources, persistence, seed
+apps/api          The Worker: Hono API, agent loop, LLM providers, tools, data sources, persistence, seed
 apps/web          React app; e2e/ holds the Playwright suite
 evals             cases/, scorers/, runner.ts, results/ (committed snapshots), reports/ (generated)
 docs              Screenshots used in this README

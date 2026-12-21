@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AnswerCard } from '../src/components/AnswerCard';
 import { ChatInput } from '../src/components/ChatInput';
 import { DataTable } from '../src/components/DataTable';
+import { Landscape } from '../src/components/Landscape';
 import { StepTrace } from '../src/components/StepTrace';
 import { EvidenceProvider } from '../src/lib/evidence';
-import { llmStep, step, view } from './fixtures';
+import { llmStep, pulse, step, view } from './fixtures';
 
 afterEach(cleanup);
 // jsdom has neither; StepTrace uses them when an evidence link is clicked.
@@ -166,7 +167,38 @@ describe('AnswerCard states', () => {
   });
 });
 
+describe('Landscape', () => {
+  // jsdom has no WebGL: this is also the fallback for browsers without it.
+  it('pins material changes only, and turns a pin into a question about that campaign', () => {
+    const onPick = vi.fn();
+    render(<Landscape pulse={pulse} onPick={onPick} />);
+    const pins = screen.getAllByTestId('landscape-pin');
+    expect(pins.map((p) => [p.dataset.campaign, p.dataset.sentiment])).toEqual([['cmp_007', 'bad']]);
+    expect(pins[0]?.getAttribute('aria-label')).toBe('Ask about Tile Tide | US | Android: ROAS 0.93 to 0.47, −49.2%');
+    fireEvent.click(pins[0] as HTMLElement);
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: 'cmp_007' }));
+  });
+
+  it('switches between the two weeks', () => {
+    render(<Landscape pulse={pulse} replay />);
+    expect(screen.getByTestId('landscape').dataset.week).toBe('before');
+    fireEvent.click(screen.getByTestId('week-after'));
+    expect(screen.getByTestId('landscape').dataset.week).toBe('after');
+    expect(screen.getByTestId('week-after').textContent).toBe('26 Oct to 1 Nov');
+  });
+});
+
 describe('ChatInput', () => {
+  it('takes a prepared question, and offers the sample answer where a key is needed', () => {
+    const onOpenSample = vi.fn();
+    const props = { runId: null, compact: false, providers: [{ name: 'anthropic' as const, serverKey: false }], defaultProvider: 'anthropic' as const, submitting: false, error: null, onSubmit: vi.fn(), onOpenSample };
+    const { rerender } = render(<ChatInput {...props} />);
+    rerender(<ChatInput {...props} draft={{ text: 'Why did ROAS drop for cmp_007?', nonce: 1 }} />);
+    expect((screen.getByTestId('question-input') as HTMLTextAreaElement).value).toBe('Why did ROAS drop for cmp_007?');
+    fireEvent.click(screen.getByTestId('open-sample'));
+    expect(onOpenSample).toHaveBeenCalledOnce();
+  });
+
   it('fills from an example chip and submits with the chosen provider', () => {
     const onSubmit = vi.fn();
     render(

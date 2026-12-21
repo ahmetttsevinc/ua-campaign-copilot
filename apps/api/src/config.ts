@@ -1,7 +1,4 @@
-import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-
-const DEFAULT_DATA_DIR = fileURLToPath(new URL('../data', import.meta.url));
 
 // Empty strings from .env ("KEY=") should mean "unset", not "invalid".
 const optionalString = z
@@ -14,13 +11,6 @@ const intWithDefault = (def: number) => z.coerce.number().int().nonnegative().de
 const EnvSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL'),
-    API_PORT: intWithDefault(3001),
-    // Where the seed writes the fraud CSV and the attribution mock's backing file.
-    DATA_DIR: optionalString.transform((v) => v ?? DEFAULT_DATA_DIR),
-    // The attribution tool calls the mock over real HTTP, as it would a vendor API.
-    ATTRIBUTION_BASE_URL: optionalString,
-
     LLM_PROVIDER: z.enum(['anthropic', 'nebius', 'fake']).default('anthropic'),
     ANTHROPIC_API_KEY: optionalString,
     // Haiku 5.5 by default to keep runs cheap; Sonnet 5.5 is one env change away.
@@ -60,25 +50,14 @@ const EnvSchema = z
     }
   });
 
-type ParsedEnv = z.infer<typeof EnvSchema>;
-export type Config = ParsedEnv & { ATTRIBUTION_BASE_URL: string };
+export type Config = z.infer<typeof EnvSchema>;
 
-export function parseConfig(env: NodeJS.ProcessEnv): Config {
-  // Hosting platforms (Render, Railway, Fly) tell the app which port to bind via PORT.
-  const result = EnvSchema.safeParse(env.API_PORT === undefined && env.PORT ? { ...env, API_PORT: env.PORT } : env);
+/** Accepts process.env in Node and the bindings object in a Worker; unknown entries are ignored. */
+export function parseConfig(env: object): Config {
+  const result = EnvSchema.safeParse(env);
   if (!result.success) {
     const lines = result.error.issues.map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`);
     throw new Error(`Invalid configuration:\n${lines.join('\n')}\nSee .env.example.`);
   }
-  const data = result.data;
-  return {
-    ...data,
-    ATTRIBUTION_BASE_URL: data.ATTRIBUTION_BASE_URL ?? `http://127.0.0.1:${data.API_PORT}/mock/attribution`,
-  };
-}
-
-let cached: Config | undefined;
-export function getConfig(): Config {
-  cached ??= parseConfig(process.env);
-  return cached;
+  return result.data;
 }

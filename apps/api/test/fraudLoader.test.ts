@@ -1,8 +1,5 @@
-import { mkdtemp, utimes, writeFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { createFraudStore, FRAUD_CSV_FILE, parseFraudCsv } from '../src/sources/fraudCsv/loader.js';
+import { describe, expect, it, vi } from 'vitest';
+import { createFraudStore, parseFraudCsv } from '../src/sources/fraudCsv/loader.js';
 
 const HEADER = 'date,campaign_id,country,suspicious_install_rate,median_ctit_seconds,flagged_sub_publishers';
 
@@ -23,19 +20,16 @@ describe('parseFraudCsv', () => {
 });
 
 describe('createFraudStore', () => {
-  it('explains how to fix a missing file', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'fraud-'));
-    await expect(createFraudStore(dir).rows()).rejects.toThrow(/pnpm db:seed/);
+  it('parses the export once, on first use', async () => {
+    const readCsv = vi.fn(() => `${HEADER}\n2026-11-01,cmp_001,US,0.02,90,\n`);
+    const store = createFraudStore(readCsv);
+    expect(readCsv).not.toHaveBeenCalled();
+    expect(await store.rows()).toHaveLength(1);
+    await store.rows();
+    expect(readCsv).toHaveBeenCalledOnce();
   });
 
-  it('reloads when the file changes', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'fraud-'));
-    const file = path.join(dir, FRAUD_CSV_FILE);
-    const store = createFraudStore(dir);
-    await writeFile(file, `${HEADER}\n2026-11-01,cmp_001,US,0.02,90,\n`);
-    expect(await store.rows()).toHaveLength(1);
-    await writeFile(file, `${HEADER}\n2026-11-01,cmp_001,US,0.02,90,\n2026-11-01,cmp_002,DE,0.03,80,\n`);
-    await utimes(file, new Date(), new Date(Date.now() + 5000));
-    expect(await store.rows()).toHaveLength(2);
+  it('reports a malformed export as a rejected read, which the tool turns into an error', async () => {
+    await expect(createFraudStore(() => 'nope').rows()).rejects.toThrow(/header/);
   });
 });

@@ -1,3 +1,4 @@
+import type { CampaignPulse } from '@copilot/shared';
 import type { AgentRun, AgentStep } from '@copilot/shared';
 import type { RunView } from '../src/lib/runState';
 
@@ -44,3 +45,13 @@ export const baseRun = (over: Partial<AgentRun> = {}): AgentRun => ({
 });
 
 export const view = (over: Partial<AgentRun> = {}): RunView => ({ ...baseRun(over), inFlight: [] });
+
+export const pulse: CampaignPulse = {
+  before: { from: '2026-10-19', to: '2026-10-25' },
+  after: { from: '2026-10-26', to: '2026-11-01' },
+  campaigns: [
+    { id: 'cmp_001', name: 'Merge Manor | US | iOS', status: 'active', spendUsd: 900, roasBefore: 1.2, roasAfter: 1.18, roasChangePct: -1.7 },
+    { id: 'cmp_007', name: 'Tile Tide | US | Android', status: 'active', spendUsd: 15000, roasBefore: 0.9318, roasAfter: 0.4738, roasChangePct: -49.2 },
+    { id: 'cmp_021', name: 'Cartly | DE | iOS', status: 'paused', spendUsd: 0, roasBefore: 0.8, roasAfter: null, roasChangePct: null },
+  ],
+};

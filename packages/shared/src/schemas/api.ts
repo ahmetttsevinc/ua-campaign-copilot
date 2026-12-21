@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Campaign, CampaignStatus, Platform } from './domain.js';
+import { Campaign, CampaignStatus, IsoDate, Platform } from './domain.js';
 
 /** One error shape for every route (PRD section 9). */
 export const ApiError = z.object({
@@ -26,6 +26,26 @@ export const ListCampaignsResponse = z.object({
   dataEndDate: z.string(),
 });
 export type ListCampaignsResponse = z.infer<typeof ListCampaignsResponse>;
+
+const PulsePeriod = z.object({ from: IsoDate, to: IsoDate });
+/** Week-over-week ROAS for every campaign: what the landscape on the home page is drawn from. */
+export const CampaignPulse = z.object({
+  before: PulsePeriod,
+  after: PulsePeriod,
+  campaigns: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      status: CampaignStatus,
+      spendUsd: z.number(),
+      /** Null when a campaign had no spend in that week. */
+      roasBefore: z.number().nullable(),
+      roasAfter: z.number().nullable(),
+      roasChangePct: z.number().nullable(),
+    }),
+  ),
+});
+export type CampaignPulse = z.infer<typeof CampaignPulse>;
 
 export const HealthResponse = z.object({
   status: z.enum(['ok', 'degraded']),

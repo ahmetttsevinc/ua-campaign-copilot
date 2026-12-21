@@ -1,17 +1,10 @@
 import type { AgentStep } from '@copilot/shared';
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { parseStepRef, useEvidence } from '../lib/evidence';
-import { formatMs, formatTokens, formatUsd, SOURCE_LABELS, type SourceKind, stepTitle, TOOL_LABELS, toolLabel } from '../lib/format';
+import { formatMs, formatTokens, formatUsd, SOURCE_LABELS, stepTitle, TOOL_LABELS, toolLabel } from '../lib/format';
 import { highlightJson } from '../lib/json';
 import type { InFlightStep, RunView } from '../lib/runState';
-import { ChevronIcon, DatabaseIcon, GlobeIcon, LinkIcon, RetryIcon, ShieldIcon, SparkIcon, Spinner, WrenchIcon, XIcon } from './icons';
-
-const SOURCE_ICON: Record<SourceKind, (p: { size?: number }) => ReactNode> = {
-  internal: DatabaseIcon,
-  attribution: GlobeIcon,
-  fraud: ShieldIcon,
-  mapping: LinkIcon,
-};
+import { ChevronIcon, DatabaseIcon, LinkIcon, RetryIcon, SOURCE_ICON, SparkIcon, Spinner, WrenchIcon, XIcon } from './icons';
 
 /** Strip the provider-only replay blob (e.g. Claude thinking signatures): noise for a human. */
 function displayable(step: AgentStep): { input: unknown; output: unknown } {
@@ -111,7 +104,7 @@ function StepRow({ step, cited, animate }: { step: AgentStep; cited: boolean; an
               )}
               {step.type === 'llm_call' && <Badge tone="accent">Model</Badge>}
               <span className="num">{formatMs(step.latencyMs)}</span>
-              {step.type === 'llm_call' && (
+              {step.type === 'llm_call' && step.inputTokens > 0 && (
                 <span className="num" title={`${step.inputTokens} input, ${step.outputTokens} output tokens`}>
                   {formatTokens(step.inputTokens)}/{formatTokens(step.outputTokens)} tok {formatUsd(step.costUsd)}
                 </span>
@@ -197,8 +190,8 @@ export function StepTrace({ run }: { run: RunView | undefined }) {
   );
   return (
     <section aria-labelledby="trace-heading" className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-rule px-4 py-3">
-        <h2 id="trace-heading" className="text-[13px] font-semibold">
+      <div className="border-b border-rule px-5 py-4">
+        <h2 id="trace-heading" className="font-semibold">
           How this answer was built
         </h2>
         <p className="mt-0.5 text-xs text-muted">Each step, the system it read, and what it cost.</p>
@@ -214,7 +207,7 @@ export function StepTrace({ run }: { run: RunView | undefined }) {
         </div>
       ) : (
         <>
-          <div className="relative min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          <div data-trace-scroll className="relative min-h-0 flex-1 overflow-y-auto px-2 py-2">
             {/* The timeline spine runs behind the step nodes. */}
             <span className="absolute top-4 bottom-4 left-[20px] w-px bg-rule" aria-hidden />
             <ol data-testid="step-trace" aria-live="polite" className="relative space-y-0.5">

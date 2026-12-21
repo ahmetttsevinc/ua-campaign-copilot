@@ -1,9 +1,10 @@
-import type { SVGProps } from 'react';
+import type { ReactNode, SVGProps } from 'react';
+import type { SourceKind } from '../lib/format';
 
 // Small stroke icons (16px grid, currentColor). Hand-rolled to avoid an icon dependency.
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
-function Svg({ size = 16, children, ...rest }: IconProps & { children: React.ReactNode }) {
+function Svg({ size = 16, children, ...rest }: IconProps & { children: ReactNode }) {
   return (
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...rest}>
       {children}
@@ -41,3 +42,11 @@ export const HistoryIcon = (p: IconProps) => <Svg {...p}><path d="M2 2v4h4M2 6a6
 export const TrendIcon = (p: IconProps) => <Svg {...p}><path d="m1.5 4 5 5 3-3 5 6m-5 0h5V7"/></Svg>;
 export const UsersIcon = (p: IconProps) => <Svg {...p}><circle cx="6" cy="5" r="2.5"/><path d="M1 14c0-6 10-6 10 0M11 3a2.5 2.5 0 0 1 0 4.8M12 10c2 .4 3 2 3 4"/></Svg>;
 export const MoonIcon = (p: IconProps) => <Svg {...p}><path d="M14 9A6.2 6.2 0 0 1 7 2a6.2 6.2 0 1 0 7 7Z"/></Svg>;
+
+/** One icon per system the agent reads; used wherever a source is named. */
+export const SOURCE_ICON: Record<SourceKind, (p: IconProps) => ReactNode> = {
+  internal: DatabaseIcon,
+  attribution: GlobeIcon,
+  fraud: ShieldIcon,
+  mapping: LinkIcon,
+};

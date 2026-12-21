@@ -1,25 +1,18 @@
-import {
-  boolean,
-  date,
-  index,
-  integer,
-  jsonb,
-  numeric,
-  pgTable,
-  primaryKey,
-  text,
-  timestamp,
-  unique,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { index, integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
-export const advertisers = pgTable('advertisers', {
+// SQLite (Cloudflare D1) has no decimal type, and summing floats drifts. Money is therefore
+// stored as integers: cents for campaign metrics, millionths of a dollar for model costs.
+
+const now = () => new Date();
+const uuid = () => crypto.randomUUID();
+
+export const advertisers = sqliteTable('advertisers', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   vertical: text('vertical', { enum: ['gaming', 'fintech', 'shopping', 'streaming'] }).notNull(),
 });
 
-export const campaigns = pgTable('campaigns', {
+export const campaigns = sqliteTable('campaigns', {
   id: text('id').primaryKey(),
   advertiserId: text('advertiser_id')
     .notNull()
@@ -29,22 +22,23 @@ export const campaigns = pgTable('campaigns', {
   platform: text('platform', { enum: ['ios', 'android'] }).notNull(),
   payoutModel: text('payout_model', { enum: ['cpi', 'cpa'] }).notNull(),
   status: text('status', { enum: ['active', 'paused'] }).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
 // CPI and ROAS are deliberately not stored: they are ratios of sums and must be
 // recomputed per aggregation window, otherwise averaging daily ratios gives wrong answers.
-export const campaignDailyMetrics = pgTable(
+export const campaignDailyMetrics = sqliteTable(
   'campaign_daily_metrics',
   {
     campaignId: text('campaign_id')
       .notNull()
       .references(() => campaigns.id),
-    date: date('date', { mode: 'string' }).notNull(),
-    spendUsd: numeric('spend_usd', { precision: 12, scale: 2 }).notNull(),
+    /** ISO YYYY-MM-DD, so string comparison is date comparison. */
+    date: text('date').notNull(),
+    spendCents: integer('spend_cents').notNull(),
     clicks: integer('clicks').notNull(),
     installs: integer('installs').notNull(),
-    revenueUsd: numeric('revenue_usd', { precision: 12, scale: 2 }).notNull(),
+    revenueCents: integer('revenue_cents').notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.campaignId, t.date] }),
@@ -54,7 +48,7 @@ export const campaignDailyMetrics = pgTable(
   ],
 );
 
-export const campaignIdMappings = pgTable(
+export const campaignIdMappings = sqliteTable(
   'campaign_id_mappings',
   {
     internalCampaignId: text('internal_campaign_id')
@@ -69,51 +63,54 @@ export const campaignIdMappings = pgTable(
   ],
 );
 
-export const agentRuns = pgTable('agent_runs', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  question: text('question').notNull(),
-  status: text('status', {
-    enum: ['running', 'completed', 'failed', 'failed_validation', 'budget_exceeded', 'max_steps_exceeded'],
-  }).notNull(),
-  provider: text('provider').notNull(),
-  model: text('model').notNull(),
-  promptVersion: text('prompt_version').notNull(),
-  finalAnswer: jsonb('final_answer'),
-  error: text('error'),
-  totalInputTokens: integer('total_input_tokens').notNull().default(0),
-  totalOutputTokens: integer('total_output_tokens').notNull().default(0),
-  totalCostUsd: numeric('total_cost_usd', { precision: 12, scale: 6 }).notNull().default('0'),
-  totalLatencyMs: integer('total_latency_ms').notNull().default(0),
-  retries: integer('retries').notNull().default(0),
-  repairs: integer('repairs').notNull().default(0),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  completedAt: timestamp('completed_at', { withTimezone: true }),
-});
+export const agentRuns = sqliteTable(
+  'agent_runs',
+  {
+    id: text('id').primaryKey().$defaultFn(uuid),
+    question: text('question').notNull(),
+    status: text('status', {
+      enum: ['running', 'completed', 'failed', 'failed_validation', 'budget_exceeded', 'max_steps_exceeded'],
+    }).notNull(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    promptVersion: text('prompt_version').notNull(),
+    finalAnswer: text('final_answer', { mode: 'json' }),
+    error: text('error'),
+    totalInputTokens: integer('total_input_tokens').notNull().default(0),
+    totalOutputTokens: integer('total_output_tokens').notNull().default(0),
+    totalCostMicros: integer('total_cost_micros').notNull().default(0),
+    totalLatencyMs: integer('total_latency_ms').notNull().default(0),
+    retries: integer('retries').notNull().default(0),
+    repairs: integer('repairs').notNull().default(0),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+    completedAt: integer('completed_at', { mode: 'timestamp_ms' }),
+  },
+  // The history list is "newest first"; without this every page view scans the table.
+  (t) => [index('agent_runs_created_at_idx').on(t.createdAt)],
+);
 
-export const agentSteps = pgTable(
+export const agentSteps = sqliteTable(
   'agent_steps',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
-    runId: uuid('run_id')
+    id: text('id').primaryKey().$defaultFn(uuid),
+    runId: text('run_id')
       .notNull()
       .references(() => agentRuns.id, { onDelete: 'cascade' }),
     stepNumber: integer('step_number').notNull(),
     type: text('type', { enum: ['llm_call', 'tool_call', 'repair'] }).notNull(),
     toolName: text('tool_name'),
-    input: jsonb('input'),
-    output: jsonb('output'),
-    isError: boolean('is_error').notNull().default(false),
+    input: text('input', { mode: 'json' }),
+    output: text('output', { mode: 'json' }),
+    isError: integer('is_error', { mode: 'boolean' }).notNull().default(false),
     inputTokens: integer('input_tokens').notNull().default(0),
     outputTokens: integer('output_tokens').notNull().default(0),
-    costUsd: numeric('cost_usd', { precision: 12, scale: 6 }).notNull().default('0'),
+    costMicros: integer('cost_micros').notNull().default(0),
     latencyMs: integer('latency_ms').notNull().default(0),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
   },
   (t) => [
-    // Doubles as an idempotency guard: a resumed run cannot write the same step twice.
+    // Doubles as an idempotency guard (a resumed run cannot write the same step twice) and
+    // as the index for the main access path: load all steps of a run in order.
     unique('agent_steps_run_step_uq').on(t.runId, t.stepNumber),
-    // Unique above covers run_id lookups already, but PRD asks for an explicit index and it
-    // documents the main access path (load all steps of a run).
-    index('agent_steps_run_id_idx').on(t.runId),
   ],
 );

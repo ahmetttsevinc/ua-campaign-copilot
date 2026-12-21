@@ -1,24 +1,29 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * E2E runs against real API + web servers with the scripted FakeProvider, an isolated freshly
- * seeded database (copilot_e2e) and no network calls to any LLM. Two stacks: a normal one, and
- * one with KILL_AFTER_STEP=3 for the crash/resume flow.
+ * E2E runs against the real Worker (site, API, D1 and Durable Objects, exactly as deployed) with
+ * the scripted FakeProvider: no network calls to any LLM. Two instances, each with its own fresh
+ * database: a normal one, and one with KILL_AFTER_STEP=3 for the crash/resume flow.
  */
-const DATABASE_URL = process.env.E2E_DATABASE_URL ?? 'postgres://copilot:copilot@localhost:5432/copilot_e2e';
-const apiEnv = (port: number, extra: Record<string, string> = {}) => ({
-  NODE_ENV: 'test',
-  DATABASE_URL,
-  DATA_DIR: '/tmp/ua-copilot-e2e-data',
-  API_PORT: String(port),
-  LLM_PROVIDER: 'fake',
-  ATTRIBUTION_FAILURE_RATE: '0',
-  ATTRIBUTION_LATENCY_MS_MIN: '20',
-  ATTRIBUTION_LATENCY_MS_MAX: '60',
-  ...extra,
-});
+export const PORTS = { app: 3101, crash: 3102 } as const;
 
-export const PORTS = { web: 5181, crashWeb: 5182 } as const;
+const worker = (port: number, state: string, vars = '') => {
+  const db = `ua-campaign-copilot --local --persist-to ${state}`;
+  return {
+    command: [
+      `rm -rf ${state}`,
+      `npx wrangler d1 migrations apply ${db}`,
+      `npx wrangler d1 execute ${db} --yes --file .wrangler/seed.sql`,
+      // The inspector port must differ too, or the second instance cannot start.
+      `npx wrangler dev --port ${port} --inspector-port ${port + 1000} --persist-to ${state} --env-file apps/web/e2e/worker.env --var NODE_ENV:test ${vars}`,
+    ].join(' && '),
+    cwd: '../..',
+    env: { CI: '1', WRANGLER_SEND_METRICS: 'false' },
+    url: `http://localhost:${port}/api/health`,
+    reuseExistingServer: false,
+    timeout: 90_000,
+  };
+};
 
 export default defineConfig({
   testDir: './e2e',
@@ -27,32 +32,11 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: `http://localhost:${PORTS.web}`,
+    baseURL: `http://localhost:${PORTS.app}`,
     trace: 'retain-on-failure',
     // Local default: the installed Google Chrome (no browser download). PW_BUNDLED=1 uses Playwright's own Chromium.
     ...(process.env.PW_BUNDLED ? devices['Desktop Chrome'] : { ...devices['Desktop Chrome'], channel: 'chrome' }),
     viewport: { width: 1440, height: 900 },
   },
-  webServer: [
-    {
-      // Prepares (wipes, migrates, seeds) the E2E database, then serves the normal API.
-      command: 'npx tsx src/db/prepare.ts && npx tsx src/server.ts',
-      cwd: '../api',
-      env: apiEnv(3101),
-      url: 'http://localhost:3101/health',
-      reuseExistingServer: false,
-      timeout: 60_000,
-    },
-    {
-      // Waits for the first API so it never races the database preparation.
-      command: 'until curl -sf http://localhost:3101/health >/dev/null; do sleep 0.3; done; npx tsx src/server.ts',
-      cwd: '../api',
-      env: apiEnv(3102, { KILL_AFTER_STEP: '3' }),
-      url: 'http://localhost:3102/health',
-      reuseExistingServer: false,
-      timeout: 60_000,
-    },
-    { command: `npx vite --port ${PORTS.web} --strictPort`, env: { API_PORT: '3101' }, url: `http://localhost:${PORTS.web}`, reuseExistingServer: false },
-    { command: `npx vite --port ${PORTS.crashWeb} --strictPort`, env: { API_PORT: '3102' }, url: `http://localhost:${PORTS.crashWeb}`, reuseExistingServer: false },
-  ],
+  webServer: [worker(PORTS.app, '.wrangler/e2e'), worker(PORTS.crash, '.wrangler/e2e-crash', '--var KILL_AFTER_STEP:3')],
 });

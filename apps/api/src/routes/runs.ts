@@ -1,35 +1,54 @@
-import { API_KEY_HEADER, AgentEvent, CreateRunBody, CreateRunResponse, ListRunsQuery, ListRunsResponse, type ProviderName } from '@copilot/shared';
-import type { FastifyInstance } from 'fastify';
+import {
+  AgentEvent,
+  API_KEY_HEADER,
+  CreateRunBody,
+  CreateRunResponse,
+  ListRunsQuery,
+  ListRunsResponse,
+  type ProviderName,
+  ProviderName as ProviderNameSchema,
+} from '@copilot/shared';
+import type { Hono } from 'hono';
 import { z } from 'zod';
-import type { AgentDeps } from '../agent/loop.js';
-import { getRunRow } from '../agent/persistence.js';
-import { isResumable, RunAlreadyActiveError, startRun } from '../agent/loop.js';
+import type { AppDeps } from '../app.js';
+import { type AgentDeps, isResumable, RunAlreadyActiveError, startRun } from '../agent/loop.js';
+import { getRunRow, listRuns, loadRun } from '../agent/persistence.js';
 import { resumeRun, RunNotFoundError, RunNotResumableError } from '../agent/resume.js';
-import { ProviderName as ProviderNameSchema } from '@copilot/shared';
-import { listRuns, loadRun } from '../agent/persistence.js';
 import { HttpError } from '../lib/errors.js';
 import { ProviderNotConfiguredError } from '../llm/registry.js';
 
 export class SimulatedCrashError extends Error {}
 
+const MAX_BODY_BYTES = 32_000;
+
 // Header, not body: keeps the key out of the persisted request shape and out of any body logging.
 const UserKey = z.string().trim().min(10, 'API key looks too short').max(500).optional();
-function userKeyFrom(headers: Record<string, unknown>): string | undefined {
-  const raw = headers[API_KEY_HEADER];
-  const parsed = UserKey.safeParse(typeof raw === 'string' && raw.trim() !== '' ? raw : undefined);
+function userKeyFrom(raw: string | undefined): string | undefined {
+  const parsed = UserKey.safeParse(raw?.trim() ? raw : undefined);
   if (!parsed.success) throw new HttpError(400, 'invalid_api_key', parsed.error.issues[0]?.message ?? 'Invalid API key');
   return parsed.data;
 }
 
+async function readJson(req: Request): Promise<unknown> {
+  // The declared size is enough to turn away honest mistakes before buffering them.
+  if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) throw new HttpError(413, 'bad_request', 'Request body is too large');
+  try {
+    return await req.json();
+  } catch {
+    throw new HttpError(400, 'bad_request', 'Request body must be valid JSON');
+  }
+}
+
 const RunParams = z.object({ id: z.uuid({ message: 'Run id must be a UUID' }) });
 
-export async function runRoutes(app: FastifyInstance) {
+export function runRoutes(app: Hono, deps: AppDeps) {
+  const { config, db, events } = deps;
+
   /** Builds per-run agent dependencies; the provider is chosen per request (or from config). */
   const agentDeps = (providerName: ProviderName, userKey?: string): AgentDeps => {
-    const { config, db, fraud, events, providerFactory } = app.deps;
     let provider;
     try {
-      provider = providerFactory(providerName, userKey);
+      provider = deps.providerFactory(providerName, userKey);
     } catch (err) {
       if (err instanceof ProviderNotConfiguredError) {
         throw new HttpError(400, 'provider_not_configured', `Provider "${providerName}" is not configured: ${err.message}`);
@@ -50,118 +69,119 @@ export async function runRoutes(app: FastifyInstance) {
             },
           }
         : {}),
-      toolCtx: { db, fraud, attributionBaseUrl: config.ATTRIBUTION_BASE_URL },
+      toolCtx: { db, fraud: deps.fraud, attribution: deps.attribution },
       budget: { maxSteps: config.AGENT_MAX_STEPS, maxTokens: config.AGENT_MAX_TOKENS, maxWallMs: config.AGENT_MAX_WALL_MS },
       toolTimeoutMs: config.TOOL_TIMEOUT_MS,
       retry: { maxAttempts: config.MAX_RETRIES, baseDelayMs: 500 },
     };
   };
-  app.decorate('agentDeps', agentDeps);
 
-  app.post('/runs', async (req, reply) => {
-    const body = CreateRunBody.parse(req.body);
-    const deps = agentDeps(body.provider ?? app.deps.config.LLM_PROVIDER, userKeyFrom(req.headers));
-    const { runId, done } = await startRun(deps, body.question);
-    // The loop runs in the background; clients follow it via SSE or polling.
-    done.catch((err: unknown) => req.log.error({ err, runId }, 'agent run crashed outside the loop'));
-    return reply.status(202).send(CreateRunResponse.parse({ runId }));
+  /** The loop runs in the background; clients follow it via SSE or polling. */
+  const runInBackground = (runId: string, done: Promise<void>) =>
+    deps.background(
+      done.catch((err: unknown) => console.error(JSON.stringify({ message: 'agent run crashed outside the loop', runId, error: String(err) }))),
+    );
+
+  app.post('/runs', async (c) => {
+    const body = CreateRunBody.parse(await readJson(c.req.raw));
+    const agent = agentDeps(body.provider ?? config.LLM_PROVIDER, userKeyFrom(c.req.header(API_KEY_HEADER)));
+    const { runId, done } = await startRun(agent, body.question, deps.newRunId());
+    runInBackground(runId, done);
+    return c.json(CreateRunResponse.parse({ runId }), 202);
   });
 
-  app.post('/runs/:id/resume', async (req, reply) => {
-    const { id } = RunParams.parse(req.params);
-    const run = await getRunRow(app.deps.db, id);
+  app.post('/runs/:id/resume', async (c) => {
+    const { id } = RunParams.parse(c.req.param());
+    const run = await getRunRow(db, id);
     if (!run) throw new HttpError(404, 'not_found', `Run ${id} not found`);
     // Resume with the provider that started the run: switching models mid-conversation would
     // make the trace and cost attribution misleading.
     const provider = ProviderNameSchema.safeParse(run.provider);
     if (!provider.success) throw new HttpError(409, 'not_resumable', `Run ${id} used unknown provider "${run.provider}"`);
     try {
-      const { done } = await resumeRun(agentDeps(provider.data, userKeyFrom(req.headers)), id);
-      done.catch((err: unknown) => req.log.error({ err, runId: id }, 'resumed run crashed outside the loop'));
+      const { done } = await resumeRun(agentDeps(provider.data, userKeyFrom(c.req.header(API_KEY_HEADER))), id);
+      runInBackground(id, done);
     } catch (err) {
       if (err instanceof RunNotFoundError) throw new HttpError(404, 'not_found', err.message);
       if (err instanceof RunNotResumableError || err instanceof RunAlreadyActiveError) throw new HttpError(409, 'not_resumable', err.message);
       throw err;
     }
-    return reply.status(202).send(CreateRunResponse.parse({ runId: id }));
+    return c.json(CreateRunResponse.parse({ runId: id }), 202);
   });
 
-  app.get('/runs', async (req) => {
-    const { limit } = ListRunsQuery.parse(req.query);
-    return ListRunsResponse.parse({ runs: await listRuns(app.deps.db, limit) });
+  app.get('/runs', async (c) => {
+    const { limit } = ListRunsQuery.parse(c.req.query());
+    return c.json(ListRunsResponse.parse({ runs: await listRuns(db, limit) }));
   });
 
-  app.get('/runs/:id', async (req) => {
-    const { id } = RunParams.parse(req.params);
-    const run = await loadRun(app.deps.db, id, isResumable);
+  app.get('/runs/:id', async (c) => {
+    const { id } = RunParams.parse(c.req.param());
+    const run = await loadRun(db, id, isResumable);
     if (!run) throw new HttpError(404, 'not_found', `Run ${id} not found`);
-    return run;
+    return c.json(run);
   });
 
   /**
    * Server-Sent Events. On connect it replays persisted steps (so a late subscriber or a
    * reconnect sees the full trace), then forwards live events until the run ends.
    */
-  app.get('/runs/:id/events', async (req, reply) => {
-    const { id } = RunParams.parse(req.params);
-    const { db, events } = app.deps;
+  app.get('/runs/:id/events', async (c) => {
+    const { id } = RunParams.parse(c.req.param());
 
     // Subscribe before reading the DB so no event can fall between snapshot and live stream.
     const buffered: AgentEvent[] = [];
     let forward: ((e: AgentEvent) => void) | null = null;
     const unsubscribe = events.subscribe(id, (e) => (forward ? forward(e) : buffered.push(e)));
 
-    const run = await loadRun(db, id, isResumable);
-    if (!run) {
+    let run;
+    try {
+      run = await loadRun(db, id, isResumable);
+      if (!run) throw new HttpError(404, 'not_found', `Run ${id} not found`);
+    } catch (err) {
       unsubscribe();
-      throw new HttpError(404, 'not_found', `Run ${id} not found`);
+      throw err;
     }
+    const { steps, finalAnswer: _f, resumable: _r, ...summary } = run;
+    const snapshot = run;
 
-    reply.hijack();
-    const res = reply.raw;
-    res.writeHead(200, {
-      'content-type': 'text/event-stream',
-      'cache-control': 'no-cache, no-transform',
-      connection: 'keep-alive',
-      'x-accel-buffering': 'no',
-    });
-
+    const encoder = new TextEncoder();
     const sentSteps = new Set<number>();
     let closed = false;
-    const heartbeat = setInterval(() => res.write(': ping\n\n'), 15_000);
-    const close = () => {
-      if (closed) return;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    const stop = () => {
       closed = true;
       clearInterval(heartbeat);
       unsubscribe();
-      res.end();
-    };
-    req.raw.on('close', close);
-
-    const send = (event: AgentEvent) => {
-      if (closed) return;
-      if (event.type === 'step_completed') {
-        if (sentSteps.has(event.step.stepNumber)) return;
-        sentSteps.add(event.step.stepNumber);
-      }
-      res.write(`data: ${JSON.stringify(AgentEvent.parse(event))}\n\n`);
-      if (event.type === 'run_completed' || event.type === 'run_failed') close();
     };
 
-    const { steps, ...summaryFields } = run;
-    const { finalAnswer: _f, resumable: _r, ...summary } = summaryFields;
-    for (const step of steps) send({ type: 'step_completed', runId: id, step, run: summary });
-    if (run.status !== 'running') {
-      send({ type: run.status === 'completed' ? 'run_completed' : 'run_failed', runId: id, run });
-      return;
-    }
-    for (const e of buffered) send(e);
-    forward = send;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const send = (event: AgentEvent) => {
+          if (closed) return;
+          if (event.type === 'step_completed') {
+            if (sentSteps.has(event.step.stepNumber)) return;
+            sentSteps.add(event.step.stepNumber);
+          }
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(AgentEvent.parse(event))}\n\n`));
+          if (event.type === 'run_completed' || event.type === 'run_failed') {
+            stop();
+            controller.close();
+          }
+        };
+
+        for (const step of steps) send({ type: 'step_completed', runId: id, step, run: summary });
+        if (snapshot.status !== 'running') {
+          send({ type: snapshot.status === 'completed' ? 'run_completed' : 'run_failed', runId: id, run: snapshot });
+          return;
+        }
+        heartbeat = setInterval(() => controller.enqueue(encoder.encode(': ping\n\n')), 15_000);
+        for (const e of buffered) send(e);
+        forward = send;
+      },
+      // The browser went away; the run itself carries on.
+      cancel: stop,
+    });
+
+    return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform' } });
   });
-}
-
-declare module 'fastify' {
-  interface FastifyInstance {
-    agentDeps: (provider: ProviderName, userKey?: string) => AgentDeps;
-  }
 }

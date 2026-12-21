@@ -7,17 +7,22 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "pnpm -r --parallel --filter @copilot/api --filter @copilot/web dev",
-    "dev:api": "pnpm --filter @copilot/api dev",
+    "dev": "pnpm --parallel \"/^dev:(api|web)$/\"",
+    "dev:api": "mkdir -p apps/web/dist && wrangler dev --port 3001 --var NODE_ENV:development",
     "dev:web": "pnpm --filter @copilot/web dev",
+    "build": "pnpm --filter @copilot/web build",
     "db:generate": "pnpm --filter @copilot/api db:generate",
-    "db:migrate": "pnpm --filter @copilot/api db:migrate",
-    "db:seed": "pnpm --filter @copilot/api db:seed",
-    "db:reset": "pnpm --filter @copilot/api db:reset",
+    "db:seed-file": "tsx apps/api/src/cli/seedSql.ts .wrangler/seed.sql",
+    "db:migrate": "wrangler d1 migrations apply ua-campaign-copilot --local",
+    "db:seed": "pnpm db:seed-file && wrangler d1 execute ua-campaign-copilot --local --yes --file .wrangler/seed.sql",
+    "db:reset": "rm -rf .wrangler/state && pnpm db:migrate && pnpm db:seed",
+    "deploy:db": "wrangler d1 migrations apply ua-campaign-copilot --remote && pnpm db:seed-file && wrangler d1 execute ua-campaign-copilot --remote --yes --file .wrangler/seed.sql",
+    "deploy": "pnpm build && wrangler deploy",
     "tool": "pnpm --silent --filter @copilot/api tool",
+    "sample:record": "tsx --env-file=.env apps/api/src/cli/recordSample.ts",
     "ask": "pnpm --silent --filter @copilot/api ask",
     "test": "pnpm -r --if-present test",
-    "e2e": "pnpm --filter @copilot/web e2e",
+    "e2e": "pnpm db:seed-file && pnpm --filter @copilot/web e2e",
     "eval": "pnpm --filter @copilot/evals eval",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present typecheck"
@@ -26,7 +31,9 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "eslint": "^10.14.0",
+    "tsx": "^4.23.15",
     "typescript": "~5.9.3",
-    "typescript-eslint": "^8.72.1"
+    "typescript-eslint": "^8.72.1",
+    "wrangler": "^4.176.2"
   }
 }

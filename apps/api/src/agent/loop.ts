@@ -63,8 +63,9 @@ export function isResumable(run: RunRow): boolean {
   return run.status === 'failed' || (run.status === 'running' && !activeRuns.has(run.id));
 }
 
-export async function startRun(deps: AgentDeps, question: string): Promise<{ runId: string; done: Promise<void> }> {
+export async function startRun(deps: AgentDeps, question: string, id?: string): Promise<{ runId: string; done: Promise<void> }> {
   const run = await createRun(deps.db, {
+    ...(id ? { id } : {}),
     question,
     provider: deps.provider.name satisfies ProviderName,
     model: deps.provider.model,

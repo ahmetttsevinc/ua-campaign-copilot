@@ -7,6 +7,7 @@ import {
   HealthResponse,
   ListCampaignsResponse,
   ListRunsResponse,
+  CampaignPulse,
   type CreateRunBody,
 } from '@copilot/shared';
 import type { z } from 'zod';
@@ -42,6 +43,7 @@ const keyHeader = (apiKey?: string | null): Record<string, string> => (apiKey ? 
 export const api = {
   health: () => request('/health', HealthResponse),
   campaigns: () => request('/campaigns', ListCampaignsResponse),
+  pulse: () => request('/campaigns/pulse', CampaignPulse),
   listRuns: (limit = 50) => request(`/runs?limit=${limit}`, ListRunsResponse),
   getRun: (id: string) => request(`/runs/${id}`, AgentRun),
   resumeRun: (id: string, apiKey?: string | null) =>

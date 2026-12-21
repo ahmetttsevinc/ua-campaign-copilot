@@ -1,6 +1,6 @@
 import { AgentEvent, AgentRun, ApiError, CreateRunResponse } from '@copilot/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { failOrphanedRuns, createRun as createRunRow, getRunRow } from '../src/agent/persistence.js';
+import { failInterruptedRun, createRun as createRunRow, getRunRow } from '../src/agent/persistence.js';
 import { FakeProvider } from '../src/llm/fake.js';
 import { demoScript } from '../src/llm/fakeScripts.js';
 import { startHarness, type Harness } from './toolHarness.js';
@@ -62,12 +62,15 @@ describe('crash and resume (KILL_AFTER_STEP)', () => {
   });
 });
 
-describe('failOrphanedRuns', () => {
-  it('turns runs left "running" by a dead process into resumable failures', async () => {
+describe('failInterruptedRun', () => {
+  it('turns a run left "running" by a restarted server into a resumable failure', async () => {
     const orphan = await createRunRow(h.db, { question: 'orphan', provider: 'fake', model: 'fake', promptVersion: 'v1.0.0' });
-    expect(await failOrphanedRuns(h.db)).toBeGreaterThanOrEqual(1);
-    const row = await getRunRow(h.db, orphan.id);
-    expect(row).toMatchObject({ status: 'failed', error: expect.stringMatching(/^Interrupted/) });
+    const other = await createRunRow(h.db, { question: 'other', provider: 'fake', model: 'fake', promptVersion: 'v1.0.0' });
+    expect(await failInterruptedRun(h.db, orphan.id)).toBe(true);
+    expect(await getRunRow(h.db, orphan.id)).toMatchObject({ status: 'failed', error: expect.stringMatching(/^Interrupted/) });
     expect((await getRun(orphan.id)).resumable).toBe(true);
+    expect((await getRunRow(h.db, other.id))?.status).toBe('running');
+    // Already ended: a late watchdog must not overwrite the outcome.
+    expect(await failInterruptedRun(h.db, orphan.id)).toBe(false);
   });
 });

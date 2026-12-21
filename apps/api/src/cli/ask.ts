@@ -8,7 +8,7 @@ const flag = (name: string) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? undefined : args.splice(i, 2)[1];
 };
-const base = flag('url') ?? `http://127.0.0.1:${process.env.API_PORT ?? 3001}`;
+const base = flag('url') ?? `http://127.0.0.1:${process.env.API_PORT ?? 3001}/api`;
 const provider = flag('provider');
 const follow = flag('follow');
 const question = args.join(' ').trim();

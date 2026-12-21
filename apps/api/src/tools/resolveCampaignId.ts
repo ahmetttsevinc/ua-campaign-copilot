@@ -2,7 +2,7 @@ import { ResolveCampaignIdInput, ResolveCampaignIdOutput } from '@copilot/shared
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { textArray } from '../db/sqlHelpers.js';
+import { inList } from '../db/sqlHelpers.js';
 import { defineTool } from './types.js';
 
 const MappingRow = z.object({
@@ -12,11 +12,11 @@ const MappingRow = z.object({
 });
 
 export async function lookupMappings(db: Db, ids: string[]) {
-  const rows = await db.execute(sql`
+  const rows = await db.all(sql`
     SELECT m.internal_campaign_id, m.attribution_campaign_id, c.name AS campaign_name
     FROM campaign_id_mappings m
     JOIN campaigns c ON c.id = m.internal_campaign_id
-    WHERE m.internal_campaign_id = ANY(${textArray(ids)}) OR m.attribution_campaign_id = ANY(${textArray(ids)})`);
+    WHERE ${inList(sql`m.internal_campaign_id`, ids)} OR ${inList(sql`m.attribution_campaign_id`, ids)}`);
   return z.array(MappingRow).parse(rows);
 }
 

@@ -1,0 +1,400 @@
+{
+ "id": "87f217bf-e565-4bd8-9b6e-9aced1c68762",
+ "question": "Which campaigns lost the most ROAS last week, and why?",
+ "status": "completed",
+ "provider": "fake",
+ "model": "fake",
+ "promptVersion": "v1.1.0",
+ "error": null,
+ "totalInputTokens": 0,
+ "totalOutputTokens": 0,
+ "totalCostUsd": 0,
+ "totalLatencyMs": 1095,
+ "retries": 0,
+ "repairs": 0,
+ "createdAt": "2026-12-21T22:47:44.061Z",
+ "completedAt": "2026-12-21T22:47:45.169Z",
+ "finalAnswer": {
+  "summary": "Two campaigns lost about half their ROAS last week. Tile Tide US (cmp_007) is driven by fraud: the vendor flags ~30% of installs and a 5 s median click-to-install time, a click-injection pattern. Cartly FR (cmp_012) doubled spend without matching install growth.",
+  "findings": [
+   {
+    "campaignId": "cmp_007",
+    "campaignName": "Tile Tide | US | Android",
+    "metric": "roas",
+    "before": 0.9318,
+    "after": 0.4738,
+    "changePct": -49.2,
+    "likelyCause": "Click injection fraud: ~30% suspicious installs, median CTIT 5.3 s, flagged sub-publishers sp_4471 and sp_9020.",
+    "evidence": [
+     "step_2",
+     "step_4"
+    ]
+   },
+   {
+    "campaignId": "cmp_012",
+    "campaignName": "Cartly | FR | iOS",
+    "metric": "roas",
+    "before": 1.2733,
+    "after": 0.6784,
+    "changePct": -46.7,
+    "likelyCause": "Spend roughly doubled while installs grew ~11%, so CPI rose sharply: likely a bid increase that bought no extra scale.",
+    "evidence": [
+     "step_2"
+    ]
+   }
+  ],
+  "caveats": [
+   "Scripted demo: no model was called, so the explanation was written in advance."
+  ],
+  "confidence": "high"
+ },
+ "steps": [
+  {
+   "id": "b187d8a3-668f-483c-a5c4-e637c95d3346",
+   "runId": "87f217bf-e565-4bd8-9b6e-9aced1c68762",
+   "stepNumber": 1,
+   "type": "llm_call",
+   "toolName": null,
+   "input": {
+    "messageCount": 1,
+    "retries": 0,
+    "retryErrors": []
+   },
+   "output": {
+    "stopReason": "tool_use",
+    "toolCalls": [
+     {
+      "id": "demo_compare",
+      "name": "compare_campaign_periods",
+      "input": {
+       "before": {
+        "from": "2026-10-19",
+        "to": "2026-10-25"
+       },
+       "after": {
+        "from": "2026-10-26",
+        "to": "2026-11-01"
+       },
+       "sortBy": "roas",
+       "limit": 3
+      }
+     }
+    ]
+   },
+   "isError": false,
+   "inputTokens": 0,
+   "outputTokens": 0,
+   "costUsd": 0,
+   "latencyMs": 300,
+   "createdAt": "2026-12-21T22:47:44.402Z"
+  },
+  {
+   "id": "24851204-2ee6-4563-a6f5-7e85ec05a9e5",
+   "runId": "87f217bf-e565-4bd8-9b6e-9aced1c68762",
+   "stepNumber": 2,
+   "type": "tool_call",
+   "toolName": "compare_campaign_periods",
+   "input": {
+    "toolCallId": "demo_compare",
+    "input": {
+     "before": {
+      "from": "2026-10-19",
+      "to": "2026-10-25"
+     },
+     "after": {
+      "from": "2026-10-26",
+      "to": "2026-11-01"
+     },
+     "sortBy": "roas",
+     "limit": 3
+    }
+   },
+   "output": {
+    "ref": "step_2",
+    "ok": true,
+    "output": {
+     "before": {
+      "from": "2026-10-19",
+      "to": "2026-10-25"
+     },
+     "after": {
+      "from": "2026-10-26",
+      "to": "2026-11-01"
+     },
+     "sortBy": "roas",
+     "order": "largest_decrease_first",
+     "rows": [
+      {
+       "rank": 1,
+       "campaignId": "cmp_007",
+       "campaignName": "Tile Tide | US | Android",
+       "status": "active",
+       "before": {
+        "spendUsd": 13360.63,
+        "clicks": 71061,
+        "installs": 7611,
+        "revenueUsd": 12449,
+        "cpi": 1.76,
+        "roas": 0.9318,
+        "activeDays": 7
+       },
+       "after": {
+        "spendUsd": 13396.39,
+        "clicks": 73613,
+        "installs": 7833,
+        "revenueUsd": 6347.25,
+        "cpi": 1.71,
+        "roas": 0.4738,
+        "activeDays": 7
+       },
+       "changeAbs": {
+        "spendUsd": 35.76,
+        "clicks": 2552,
+        "installs": 222,
+        "revenueUsd": -6101.75,
+        "cpi": -0.05,
+        "roas": -0.458
+       },
+       "changePct": {
+        "spendUsd": 0.3,
+        "clicks": 3.6,
+        "installs": 2.9,
+        "revenueUsd": -49,
+        "cpi": -2.8,
+        "roas": -49.2
+       }
+      },
+      {
+       "rank": 2,
+       "campaignId": "cmp_012",
+       "campaignName": "Cartly | FR | iOS",
+       "status": "active",
+       "before": {
+        "spendUsd": 21176.29,
+        "clicks": 29955,
+        "installs": 4399,
+        "revenueUsd": 26964.39,
+        "cpi": 4.81,
+        "roas": 1.2733,
+        "activeDays": 7
+       },
+       "after": {
+        "spendUsd": 43489.63,
+        "clicks": 33438,
+        "installs": 4870,
+        "revenueUsd": 29505.43,
+        "cpi": 8.93,
+        "roas": 0.6784,
+        "activeDays": 7
+       },
+       "changeAbs": {
+        "spendUsd": 22313.34,
+        "clicks": 3483,
+        "installs": 471,
+        "revenueUsd": 2541.04,
+        "cpi": 4.12,
+        "roas": -0.5949
+       },
+       "changePct": {
+        "spendUsd": 105.4,
+        "clicks": 11.6,
+        "installs": 10.7,
+        "revenueUsd": 9.4,
+        "cpi": 85.7,
+        "roas": -46.7
+       }
+      },
+      {
+       "rank": 3,
+       "campaignId": "cmp_008",
+       "campaignName": "Tile Tide | BR | Android",
+       "status": "active",
+       "before": {
+        "spendUsd": 15015.94,
+        "clicks": 73233,
+        "installs": 5808,
+        "revenueUsd": 15343.89,
+        "cpi": 2.59,
+        "roas": 1.0218,
+        "activeDays": 7
+       },
+       "after": {
+        "spendUsd": 14913.49,
+        "clicks": 73036,
+        "installs": 5680,
+        "revenueUsd": 14432.73,
+        "cpi": 2.63,
+        "roas": 0.9678,
+        "activeDays": 7
+       },
+       "changeAbs": {
+        "spendUsd": -102.45,
+        "clicks": -197,
+        "installs": -128,
+        "revenueUsd": -911.16,
+        "cpi": 0.04,
+        "roas": -0.054
+       },
+       "changePct": {
+        "spendUsd": -0.7,
+        "clicks": -0.3,
+        "installs": -2.2,
+        "revenueUsd": -5.9,
+        "cpi": 1.5,
+        "roas": -5.3
+       }
+      }
+     ],
+     "unknownCampaignIds": [],
+     "totalCompared": 24,
+     "truncated": true,
+     "note": "Showing top 3 of 24 campaigns by roas change."
+    },
+    "durationMs": 25
+   },
+   "isError": false,
+   "inputTokens": 0,
+   "outputTokens": 0,
+   "costUsd": 0,
+   "latencyMs": 25,
+   "createdAt": "2026-12-21T22:47:44.459Z"
+  },
+  {
+   "id": "f39394a7-3e22-47ed-9ea8-bf029bf115ff",
+   "runId": "87f217bf-e565-4bd8-9b6e-9aced1c68762",
+   "stepNumber": 3,
+   "type": "llm_call",
+   "toolName": null,
+   "input": {
+    "messageCount": 3,
+    "retries": 0,
+    "retryErrors": []
+   },
+   "output": {
+    "stopReason": "tool_use",
+    "toolCalls": [
+     {
+      "id": "demo_fraud",
+      "name": "get_fraud_signals",
+      "input": {
+       "campaignIds": [
+        "cmp_007",
+        "cmp_012"
+       ],
+       "period": {
+        "from": "2026-10-26",
+        "to": "2026-11-01"
+       }
+      }
+     }
+    ]
+   },
+   "isError": false,
+   "inputTokens": 0,
+   "outputTokens": 0,
+   "costUsd": 0,
+   "latencyMs": 300,
+   "createdAt": "2026-12-21T22:47:44.781Z"
+  },
+  {
+   "id": "bd9f0b96-7769-4592-8272-b66450a36873",
+   "runId": "87f217bf-e565-4bd8-9b6e-9aced1c68762",
+   "stepNumber": 4,
+   "type": "tool_call",
+   "toolName": "get_fraud_signals",
+   "input": {
+    "toolCallId": "demo_fraud",
+    "input": {
+     "campaignIds": [
+      "cmp_007",
+      "cmp_012"
+     ],
+     "period": {
+      "from": "2026-10-26",
+      "to": "2026-11-01"
+     }
+    }
+   },
+   "output": {
+    "ref": "step_4",
+    "ok": true,
+    "output": {
+     "period": {
+      "from": "2026-10-26",
+      "to": "2026-11-01"
+     },
+     "thresholds": {
+      "suspiciousInstallRate": 0.1,
+      "clickInjectionCtitSeconds": 10
+     },
+     "campaigns": [
+      {
+       "campaignId": "cmp_007",
+       "country": "US",
+       "days": 7,
+       "avgSuspiciousInstallRate": 0.2978,
+       "maxSuspiciousInstallRate": 0.3188,
+       "medianCtitSeconds": 5.3,
+       "minCtitSeconds": 4.2,
+       "flaggedSubPublishers": [
+        "sp_4471",
+        "sp_9020"
+       ],
+       "flags": [
+        "high_suspicious_install_rate",
+        "click_injection_suspected",
+        "repeatedly_flagged_sub_publishers"
+       ]
+      },
+      {
+       "campaignId": "cmp_012",
+       "country": "FR",
+       "days": 7,
+       "avgSuspiciousInstallRate": 0.0328,
+       "maxSuspiciousInstallRate": 0.0374,
+       "medianCtitSeconds": 129.8,
+       "minCtitSeconds": 116.9,
+       "flaggedSubPublishers": [
+        "sp_9320"
+       ],
+       "flags": []
+      }
+     ],
+     "campaignsWithoutData": [],
+     "truncated": false
+    },
+    "durationMs": 17
+   },
+   "isError": false,
+   "inputTokens": 0,
+   "outputTokens": 0,
+   "costUsd": 0,
+   "latencyMs": 17,
+   "createdAt": "2026-12-21T22:47:44.820Z"
+  },
+  {
+   "id": "fe1bb6ad-2f74-49b0-9082-9a4705b44f20",
+   "runId": "87f217bf-e565-4bd8-9b6e-9aced1c68762",
+   "stepNumber": 5,
+   "type": "llm_call",
+   "toolName": null,
+   "input": {
+    "messageCount": 5,
+    "retries": 0,
+    "retryErrors": []
+   },
+   "output": {
+    "stopReason": "end_turn",
+    "text": "{\"summary\":\"Two campaigns lost about half their ROAS last week. Tile Tide US (cmp_007) is driven by fraud: the vendor flags ~30% of installs and a 5 s median click-to-install time, a click-injection pattern. Cartly FR (cmp_012) doubled spend without matching install growth.\",\"findings\":[{\"campaignId\":\"cmp_007\",\"campaignName\":\"Tile Tide | US | Android\",\"metric\":\"roas\",\"before\":0.9318,\"after\":0.4738,\"changePct\":-49.2,\"likelyCause\":\"Click injection fraud: ~30% suspicious installs, median CTIT 5.3 s, flagged sub-publishers sp_4471 and sp_9020.\",\"evidence\":[\"step_2\",\"step_4\"]},{\"campaignId\":\"cmp_012\",\"campaignName\":\"Cartly | FR | iOS\",\"metric\":\"roas\",\"before\":1.2733,\"after\":0.6784,\"changePct\":-46.7,\"likelyCause\":\"Spend roughly doubled while installs grew ~11%, so CPI rose sharply: likely a bid increase that bought no extra scale.\",\"evidence\":[\"step_2\"]}],\"caveats\":[\"Scripted demo: no model was called, so the explanation was written in advance.\"],\"confidence\":\"high\"}",
+    "toolCalls": []
+   },
+   "isError": false,
+   "inputTokens": 0,
+   "outputTokens": 0,
+   "costUsd": 0,
+   "latencyMs": 300,
+   "createdAt": "2026-12-21T22:47:45.138Z"
+  }
+ ],
+ "resumable": false
+}

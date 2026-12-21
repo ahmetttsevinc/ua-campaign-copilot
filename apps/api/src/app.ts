@@ -1,78 +1,72 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import type { ProviderName } from '@copilot/shared';
+import { Hono } from 'hono';
 import { ZodError } from 'zod';
+import { EventBus } from './agent/events.js';
 import type { Config } from './config.js';
 import type { Db } from './db/client.js';
+import { vendorFiles } from './db/seed/vendorFiles.js';
 import { errorBody, HttpError } from './lib/errors.js';
-import type { ProviderName } from '@copilot/shared';
-import { EventBus } from './agent/events.js';
-import { createProvider } from './llm/registry.js';
 import type { LLMProvider } from './llm/provider.js';
+import { createProvider } from './llm/registry.js';
 import { campaignRoutes } from './routes/campaigns.js';
-import { runRoutes } from './routes/runs.js';
 import { healthRoutes } from './routes/health.js';
-import { attributionMockPlugin, type AttributionMockOptions } from './sources/attributionMock/plugin.js';
-import type { FraudStore } from './sources/fraudCsv/loader.js';
+import { runRoutes } from './routes/runs.js';
+import type { AttributionApi } from './sources/attributionMock/client.js';
+import { type AttributionMockOptions, createAttributionApi } from './sources/attributionMock/server.js';
+import { createFraudStore, type FraudStore } from './sources/fraudCsv/loader.js';
 
 export interface AppDeps {
   config: Config;
   db: Db;
   fraud: FraudStore;
+  attribution: AttributionApi;
   events: EventBus;
   /** Tests swap in a FakeProvider; production uses the registry. */
   providerFactory: (name: ProviderName, userKey?: string) => LLMProvider;
+  /** A Durable Object passes its own id, so a run and the object that executes it share one name. */
+  newRunId: () => string;
+  /** Tells the host about work that outlives the response. */
+  background: (work: Promise<unknown>) => void;
 }
 
-export function defaultDeps(base: Pick<AppDeps, 'config' | 'db' | 'fraud'>): AppDeps {
-  return { ...base, events: new EventBus(), providerFactory: (name, userKey) => createProvider(name, base.config, userKey) };
-}
-
-export interface BuildAppOptions {
-  logger?: boolean;
-  /** Tests override the mock's randomness to force or suppress injected faults. */
+export interface DefaultDepsOptions {
+  /** Tests override the vendor's randomness to force or suppress injected faults. */
   attributionRandom?: AttributionMockOptions['random'];
 }
 
-declare module 'fastify' {
-  interface FastifyInstance {
-    deps: AppDeps;
-  }
+export function defaultDeps({ config, db }: Pick<AppDeps, 'config' | 'db'>, opts: DefaultDepsOptions = {}): AppDeps {
+  return {
+    config,
+    db,
+    fraud: createFraudStore(() => vendorFiles().fraudCsv),
+    attribution: createAttributionApi({
+      data: () => vendorFiles().attribution,
+      failureRate: config.ATTRIBUTION_FAILURE_RATE,
+      latencyMsMin: config.ATTRIBUTION_LATENCY_MS_MIN,
+      latencyMsMax: config.ATTRIBUTION_LATENCY_MS_MAX,
+      ...(opts.attributionRandom ? { random: opts.attributionRandom } : {}),
+    }),
+    events: new EventBus(),
+    providerFactory: (name, userKey) => createProvider(name, config, userKey),
+    newRunId: () => crypto.randomUUID(),
+    background: () => undefined,
+  };
 }
 
-/** Builds the app without listening, so tests can drive it with `inject`. */
-export function buildApp(deps: AppDeps, opts: BuildAppOptions = {}): FastifyInstance {
-  const app = Fastify({ logger: opts.logger ?? false });
-  app.decorate('deps', deps);
+/** The HTTP API as a plain Request -> Response app, so tests and the Worker drive the same code. */
+export function buildApp(deps: AppDeps): Hono {
+  const app = new Hono();
 
-  app.setErrorHandler((err, req, reply) => {
-    if (err instanceof HttpError) {
-      return reply.status(err.statusCode).send(errorBody(err.code, err.message, err.details));
-    }
-    if (err instanceof ZodError) {
-      return reply.status(400).send(errorBody('validation_error', 'Request validation failed', err.issues));
-    }
-    // Fastify's own errors (bad JSON body, payload too large) carry a 4xx statusCode.
-    const statusCode = (err as { statusCode?: number }).statusCode;
-    if (statusCode && statusCode >= 400 && statusCode < 500) {
-      return reply.status(statusCode).send(errorBody('bad_request', err instanceof Error ? err.message : 'Bad request'));
-    }
-    req.log.error({ err }, 'unhandled error');
-    return reply.status(500).send(errorBody('internal_error', 'Internal server error'));
+  app.onError((err) => {
+    if (err instanceof HttpError) return Response.json(errorBody(err.code, err.message, err.details), { status: err.statusCode });
+    if (err instanceof ZodError) return Response.json(errorBody('validation_error', 'Request validation failed', err.issues), { status: 400 });
+    console.error(JSON.stringify({ message: 'unhandled error', error: err.message, stack: err.stack }));
+    return Response.json(errorBody('internal_error', 'Internal server error'), { status: 500 });
   });
+  app.notFound((c) => c.json(errorBody('not_found', `Route ${c.req.method} ${c.req.path} not found`), 404));
 
-  app.setNotFoundHandler((req, reply) =>
-    reply.status(404).send(errorBody('not_found', `Route ${req.method} ${req.url} not found`)),
-  );
-
-  app.register(healthRoutes);
-  app.register(campaignRoutes);
-  app.register(runRoutes);
-  app.register(attributionMockPlugin, {
-    prefix: '/mock/attribution',
-    dataDir: deps.config.DATA_DIR,
-    failureRate: deps.config.ATTRIBUTION_FAILURE_RATE,
-    latencyMsMin: deps.config.ATTRIBUTION_LATENCY_MS_MIN,
-    latencyMsMax: deps.config.ATTRIBUTION_LATENCY_MS_MAX,
-    ...(opts.attributionRandom ? { random: opts.attributionRandom } : {}),
-  });
+  healthRoutes(app, deps);
+  campaignRoutes(app, deps);
+  runRoutes(app, deps);
   return app;
 }

@@ -1,4 +1,4 @@
-import type { CreateRunBody } from '@copilot/shared';
+import { AgentRun, type CreateRunBody } from '@copilot/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { applyEvent, type RunView, toView } from '../lib/runState';
@@ -16,6 +16,15 @@ export function useHealth() {
 
 export function useCampaigns() {
   return useQuery({ queryKey: ['campaigns'], queryFn: api.campaigns, staleTime: 5 * 60_000 });
+}
+
+export function usePulse() {
+  return useQuery({ queryKey: ['pulse'], queryFn: api.pulse, staleTime: Infinity });
+}
+
+/** The saved sample answer ships with the site, so it opens without a key or a server. */
+export function useSampleRun(enabled: boolean) {
+  return useQuery({ queryKey: ['sample'], enabled, staleTime: Infinity, queryFn: async () => toView(AgentRun.parse((await import('../sample/run.json')).default)) });
 }
 
 export function useRuns() {

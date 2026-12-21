@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events';
 import type { AgentEvent } from '@copilot/shared';
 
 /**
- * In-process pub/sub between the agent loop and SSE connections. Enough for one API process;
- * multiple instances would need Postgres LISTEN/NOTIFY or Redis instead.
+ * In-process pub/sub between the agent loop and SSE connections. Enough because
+ * one Durable Object owns each run: its loop and all of its subscribers live in the same place.
  */
 export class EventBus {
   private readonly emitter = new EventEmitter();

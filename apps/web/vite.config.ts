@@ -9,7 +9,7 @@ export default defineConfig({
   server: {
     port: Number(process.env.WEB_PORT ?? 5173),
     // Same-origin /api in the browser: no CORS setup, and SSE streams pass straight through.
-    proxy: { '/api': { target: apiTarget, changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, '') } },
+    proxy: { '/api': { target: apiTarget, changeOrigin: true } },
   },
   test: {
     environment: 'jsdom',

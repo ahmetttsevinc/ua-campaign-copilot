@@ -47,7 +47,7 @@ export function demoScript(): FakeScriptEntry[] {
             evidence: ['step_2'],
           },
         ],
-        caveats: ['Demo run produced by the FakeProvider script.'],
+        caveats: ['Scripted demo: no model was called, so the explanation was written in advance.'],
         confidence: 'high',
       }),
     },

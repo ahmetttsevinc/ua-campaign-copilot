@@ -2,7 +2,7 @@ import type { MetricTotals, Period } from '@copilot/shared';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { textArray } from '../db/sqlHelpers.js';
+import { inList } from '../db/sqlHelpers.js';
 import { money, ratio } from '../lib/numbers.js';
 
 const AggRow = z.object({
@@ -39,21 +39,21 @@ export async function queryMetrics(
   period: Period,
   granularity: 'daily' | 'total',
 ): Promise<AggregatedMetrics[]> {
-  const idFilter = campaignIds ? sql`WHERE c.id = ANY(${textArray(campaignIds)})` : sql``;
+  const idFilter = campaignIds ? sql`WHERE ${inList(sql`c.id`, campaignIds)}` : sql``;
   const daily = granularity === 'daily';
-  const rows = await db.execute(sql`
+  const rows = await db.all(sql`
     SELECT c.id AS campaign_id, c.name AS campaign_name, c.status,
-           ${daily ? sql`m.date::text` : sql`NULL::text`} AS date,
-           COALESCE(sum(m.spend_usd), 0)::float8 AS spend,
-           COALESCE(sum(m.clicks), 0)::int AS clicks,
-           COALESCE(sum(m.installs), 0)::int AS installs,
-           COALESCE(sum(m.revenue_usd), 0)::float8 AS revenue,
-           (sum(m.spend_usd) / NULLIF(sum(m.installs), 0))::float8 AS cpi,
-           (sum(m.revenue_usd) / NULLIF(sum(m.spend_usd), 0))::float8 AS roas,
-           count(m.date)::int AS active_days
+           ${daily ? sql`m.date` : sql`NULL`} AS date,
+           COALESCE(sum(m.spend_cents), 0) / 100.0 AS spend,
+           COALESCE(sum(m.clicks), 0) AS clicks,
+           COALESCE(sum(m.installs), 0) AS installs,
+           COALESCE(sum(m.revenue_cents), 0) / 100.0 AS revenue,
+           sum(m.spend_cents) / 100.0 / NULLIF(sum(m.installs), 0) AS cpi,
+           sum(m.revenue_cents) * 1.0 / NULLIF(sum(m.spend_cents), 0) AS roas,
+           count(m.date) AS active_days
     FROM campaigns c
     ${daily ? sql`JOIN` : sql`LEFT JOIN`} campaign_daily_metrics m
-      ON m.campaign_id = c.id AND m.date BETWEEN ${period.from}::date AND ${period.to}::date
+      ON m.campaign_id = c.id AND m.date BETWEEN ${period.from} AND ${period.to}
     ${idFilter}
     GROUP BY c.id${daily ? sql`, m.date` : sql``}
     ORDER BY c.id${daily ? sql`, m.date` : sql``}`);
@@ -77,6 +77,6 @@ export async function queryMetrics(
 }
 
 export async function existingCampaignIds(db: Db, ids: string[]): Promise<Set<string>> {
-  const rows = await db.execute(sql`SELECT id FROM campaigns WHERE id = ANY(${textArray(ids)})`);
+  const rows = await db.all(sql`SELECT id FROM campaigns WHERE ${inList(sql`id`, ids)}`);
   return new Set(z.array(z.object({ id: z.string() })).parse(rows).map((r) => r.id));
 }

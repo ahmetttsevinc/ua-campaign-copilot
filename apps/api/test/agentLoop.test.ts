@@ -11,7 +11,7 @@ import { LAST_7, PREV_7 } from '../src/db/seed/scenarios.js';
 import { FakeProvider, type FakeScriptEntry, fakeFinalTurn, fakeToolCall, fakeToolTurn } from '../src/llm/fake.js';
 import { ProviderHttpError } from '../src/llm/provider.js';
 import { createFraudStore, type FraudStore } from '../src/sources/fraudCsv/loader.js';
-import { TEST_DATA_DIR } from './helpers.js';
+import { vendorFiles } from '../src/db/seed/vendorFiles.js';
 import { startHarness, type Harness } from './toolHarness.js';
 
 let h: Harness;
@@ -35,7 +35,7 @@ const goodAnswer: FinalAnswer = {
 
 /** Counts fraud CSV reads so tests can prove a tool was not re-executed. */
 function countingFraud(): FraudStore & { reads: number } {
-  const inner = createFraudStore(TEST_DATA_DIR);
+  const inner = createFraudStore(() => vendorFiles().fraudCsv);
   const store = { reads: 0, rows: () => (store.reads++, inner.rows()) };
   return store;
 }

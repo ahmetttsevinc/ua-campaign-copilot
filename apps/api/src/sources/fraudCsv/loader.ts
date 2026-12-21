@@ -1,8 +1,5 @@
-import { readFile, stat } from 'node:fs/promises';
-import path from 'node:path';
 import { z } from 'zod';
 
-export const FRAUD_CSV_FILE = 'fraud_signals.csv';
 const EXPECTED_HEADER = 'date,campaign_id,country,suspicious_install_rate,median_ctit_seconds,flagged_sub_publishers';
 
 // Vendor files are untrusted input: validate every row instead of trusting the format.
@@ -44,25 +41,13 @@ export interface FraudStore {
   rows(): Promise<FraudCsvRow[]>;
 }
 
-/**
- * Reads the vendor's daily export lazily and re-reads only when the file changes, so a
- * re-seed is picked up without restarting the server.
- */
-export function createFraudStore(dataDir: string): FraudStore {
-  const file = path.join(dataDir, FRAUD_CSV_FILE);
-  let cache: { mtimeMs: number; rows: FraudCsvRow[] } | undefined;
+/** Parses the vendor's export on first use, so a run that never asks about fraud pays nothing. */
+export function createFraudStore(readCsv: () => string): FraudStore {
+  let rows: FraudCsvRow[] | undefined;
   return {
     async rows() {
-      let mtimeMs: number;
-      try {
-        mtimeMs = (await stat(file)).mtimeMs;
-      } catch {
-        throw new Error(`Fraud signals file not found at ${file}. Run "pnpm db:seed".`);
-      }
-      if (!cache || cache.mtimeMs !== mtimeMs) {
-        cache = { mtimeMs, rows: parseFraudCsv(await readFile(file, 'utf8')) };
-      }
-      return cache.rows;
+      rows ??= parseFraudCsv(readCsv());
+      return rows;
     },
   };
 }

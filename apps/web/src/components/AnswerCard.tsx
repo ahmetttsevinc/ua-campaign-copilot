@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { formatMs, formatUsd, toolLabel } from '../lib/format';
+import { useMemo } from 'react';
+import { formatMs, formatUsd, type SourceKind, TOOL_LABELS, toolLabel } from '../lib/format';
 import type { RunView } from '../lib/runState';
 import { DataTable } from './DataTable';
 import { AlertIcon, CheckIcon, InfoIcon, PlayIcon, Spinner, XIcon } from './icons';
@@ -91,16 +92,23 @@ function Running({ run }: { run: RunView }) {
         </span>
       </p>
       <div className="space-y-2" aria-hidden>
-        <div className="skeleton h-3.5 w-11/12" />
-        <div className="skeleton h-3.5 w-4/5" />
-        <div className="skeleton h-3.5 w-2/3" />
+        <div className="skeleton h-3.5 w-1/2" />
+        <div className="skeleton h-3.5 w-5/12" />
+        <div className="skeleton h-3.5 w-1/3" />
       </div>
-      <div className="skeleton h-24 w-full" aria-hidden />
+      <div className="skeleton h-24 w-1/2" aria-hidden />
     </div>
   );
 }
 
 function Body({ run, resume }: { run: RunView; resume?: ResumeControl | undefined }) {
+  const sources = useMemo(
+    () => new Map(run.steps.flatMap((s): [number, SourceKind][] => {
+          const kind = s.toolName ? TOOL_LABELS[s.toolName]?.kind : undefined;
+          return kind ? [[s.stepNumber, kind]] : [];
+        })),
+    [run.steps],
+  );
   switch (run.status) {
     case 'running':
       return <Running run={run} />;
@@ -108,19 +116,18 @@ function Body({ run, resume }: { run: RunView; resume?: ResumeControl | undefine
       const a = run.finalAnswer;
       if (!a) return <p className="text-neg">This run finished without an answer.</p>;
       return (
-        <div className="space-y-7">
-          <p data-testid="answer-summary" className="max-w-[80ch] text-[15px] leading-[1.65] text-ink">
+        <div className="space-y-9">
+          <p data-testid="answer-summary" className="answer-summary">
             {a.summary}
           </p>
           <section aria-labelledby="findings-heading" className="space-y-2.5">
-            <h3 id="findings-heading" className="flex items-baseline gap-2 text-[13px] font-semibold">
+            <h3 id="findings-heading" className="sr-only">
               What changed
-              <span className="num text-xs font-normal text-faint">{a.findings.length}</span>
             </h3>
-            <DataTable findings={a.findings} />
+            <DataTable findings={a.findings} sources={sources} />
           </section>
           {a.caveats.length > 0 && (
-            <section aria-labelledby="caveats-heading" className="rounded-lg border border-warn/25 bg-warn-wash/60 px-4 py-3">
+            <section aria-labelledby="caveats-heading" className="border-l-2 border-warn pl-4">
               <h3 id="caveats-heading" className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-warn">
                 <AlertIcon size={13} />
                 Keep in mind
@@ -173,8 +180,8 @@ export function AnswerCard({ run, resume }: { run: RunView; resume?: ResumeContr
   const confidence = run.status === 'completed' && run.finalAnswer ? CONFIDENCE[run.finalAnswer.confidence] : null;
   return (
     <article data-testid="answer-card" data-status={run.status} className="space-y-6">
-      <header className="space-y-2.5 border-b border-rule pb-4">
-        <h2 className="text-xl leading-snug font-semibold tracking-tight text-balance">{run.question}</h2>
+      <header className="space-y-4">
+        <h1>{run.question}</h1>
         <Meta>
           {[
             <StatusBadge key="s" status={run.status} />,

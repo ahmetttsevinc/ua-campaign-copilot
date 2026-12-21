@@ -1,16 +1,14 @@
-import { ApiError, HealthResponse, ListCampaignsResponse } from '@copilot/shared';
-import { afterAll, describe, expect, it } from 'vitest';
-import { buildApp, defaultDeps } from '../src/app.js';
-import { createDb } from '../src/db/client.js';
-import { createFraudStore } from '../src/sources/fraudCsv/loader.js';
-import { testConfig, TEST_DATA_DIR, TEST_DATABASE_URL } from './helpers.js';
+import { ApiError, CampaignPulse, HealthResponse, ListCampaignsResponse } from '@copilot/shared';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startHarness, type Harness } from './toolHarness.js';
 
-const { db, sql } = createDb(TEST_DATABASE_URL);
-const app = buildApp(defaultDeps({ config: testConfig(), db, fraud: createFraudStore(TEST_DATA_DIR) }));
-afterAll(async () => {
-  await app.close();
-  await sql.end();
+let h: Harness;
+let app: Harness['app'];
+beforeAll(async () => {
+  h = await startHarness();
+  app = h.app;
 });
+afterAll(() => h.close());
 
 describe('GET /health', () => {
   it('reports db and provider status', async () => {
@@ -54,6 +52,19 @@ describe('GET /campaigns', () => {
       expect(res.statusCode).toBe(400);
       expect(ApiError.parse(res.json()).error.code).toBe('validation_error');
     }
+  });
+});
+
+describe('GET /campaigns/pulse', () => {
+  it('returns week-over-week ROAS for every campaign, biggest drop first', async () => {
+    const res = await app.inject({ url: '/campaigns/pulse' });
+    expect(res.statusCode).toBe(200);
+    const { campaigns } = CampaignPulse.parse(res.json());
+    expect(campaigns).toHaveLength(24);
+    // The same numbers the agent reports for this question.
+    expect(campaigns[0]).toMatchObject({ id: 'cmp_007', roasBefore: 0.9318, roasAfter: 0.4738, roasChangePct: -49.2 });
+    expect(campaigns[1]).toMatchObject({ id: 'cmp_012', roasChangePct: -46.7 });
+    expect(campaigns.find((c) => c.id === 'cmp_021')).toMatchObject({ status: 'paused', roasAfter: null, roasChangePct: null });
   });
 });
 

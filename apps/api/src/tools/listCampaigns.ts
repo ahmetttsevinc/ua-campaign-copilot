@@ -21,19 +21,19 @@ export type CampaignRow = z.infer<typeof Row>;
 
 /** Shared by the tool and the GET /campaigns route so both apply filters identically. */
 export async function queryCampaigns(db: Db, f: ListCampaignsInput): Promise<CampaignRow[]> {
-  const rows = await db.execute(sql`
+  const rows = await db.all(sql`
     SELECT c.id, c.name, c.advertiser_id, a.name AS advertiser_name, a.vertical,
            c.country, c.platform, c.payout_model, c.status, c.created_at,
-           (SELECT max(m.date)::text FROM campaign_daily_metrics m WHERE m.campaign_id = c.id) AS last_active_date
+           (SELECT max(m.date) FROM campaign_daily_metrics m WHERE m.campaign_id = c.id) AS last_active_date
     FROM campaigns c
     JOIN advertisers a ON a.id = c.advertiser_id
-    WHERE (${f.search ?? null}::text IS NULL
-           OR c.name ILIKE '%' || ${f.search ?? null} || '%' OR a.name ILIKE '%' || ${f.search ?? null} || '%')
-      AND (${f.advertiserId ?? null}::text IS NULL OR c.advertiser_id = ${f.advertiserId ?? null})
-      AND (${f.country ?? null}::text IS NULL OR c.country = ${f.country ?? null})
-      AND (${f.platform ?? null}::text IS NULL OR c.platform = ${f.platform ?? null})
-      AND (${f.status ?? null}::text IS NULL OR c.status = ${f.status ?? null})
-      AND (${f.vertical ?? null}::text IS NULL OR a.vertical = ${f.vertical ?? null})
+    WHERE (${f.search ?? null} IS NULL
+           OR c.name LIKE '%' || ${f.search ?? null} || '%' OR a.name LIKE '%' || ${f.search ?? null} || '%')
+      AND (${f.advertiserId ?? null} IS NULL OR c.advertiser_id = ${f.advertiserId ?? null})
+      AND (${f.country ?? null} IS NULL OR c.country = ${f.country ?? null})
+      AND (${f.platform ?? null} IS NULL OR c.platform = ${f.platform ?? null})
+      AND (${f.status ?? null} IS NULL OR c.status = ${f.status ?? null})
+      AND (${f.vertical ?? null} IS NULL OR a.vertical = ${f.vertical ?? null})
     ORDER BY c.id`);
   return z.array(Row).parse(rows);
 }

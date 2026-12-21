@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ua-campaign-copilot",
+  "main": "apps/api/src/worker.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "ua-campaign-copilot.asevinc.com", "custom_domain": true }],
+  "assets": {
+    "directory": "apps/web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "ua-campaign-copilot", "database_id": "489824f0-2a98-45c9-8702-8fcdf5c44d5e", "migrations_dir": "apps/api/src/db/migrations" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "RUNS", "class_name": "RunObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RunObject"] }],
+  // No API keys here on purpose: the app is public, so visitors enter their own in the UI.
+  "vars": { "NODE_ENV": "production", "LLM_PROVIDER": "anthropic", "ANTHROPIC_MODEL": "claude-haiku-5-5", "NEBIUS_MODEL": "Qwen/Qwen3-235B-A22B-Instruct-2507" },
+  // Per-request logs would include request headers, and one of them can carry a visitor's API key.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

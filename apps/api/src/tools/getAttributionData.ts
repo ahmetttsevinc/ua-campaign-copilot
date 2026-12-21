@@ -32,7 +32,7 @@ type Fetched = { status: 'ok'; stats: AttributionStat[] } | { status: 'error'; c
 async function safeFetch(ctx: ToolContext, budget: AbortSignal, id: string, period: Period): Promise<Fetched> {
   if (budget.aborted) return { status: 'error', code: 'upstream_unavailable', message: 'Not fetched: the attribution provider was too slow to finish within the time limit' };
   try {
-    const r = await fetchAttributionStats(ctx.attributionBaseUrl, id, period, AbortSignal.any([ctx.signal, budget]));
+    const r = await fetchAttributionStats(ctx.attribution, id, period, AbortSignal.any([ctx.signal, budget]));
     return r.status === 'ok'
       ? { status: 'ok', stats: r.stats }
       : { status: 'error', code: 'not_found', message: `Attribution provider does not know campaign ${id}` };

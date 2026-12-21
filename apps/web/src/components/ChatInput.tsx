@@ -25,39 +25,49 @@ interface Props {
   submitting: boolean;
   error: string | null;
   onSubmit: (question: string, provider: ProviderName, apiKey: string | null) => void;
+  /** A question prepared elsewhere on the page; the nonce lets the same one be sent twice. */
+  draft?: { text: string; nonce: number } | null;
+  onOpenSample?: () => void;
 }
 
 const KEY_HINTS: Partial<Record<ProviderName, string>> = { anthropic: 'sk-ant-…', nebius: 'Token Factory key' };
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
-export function ChatInput({ compact, runId, providers, defaultProvider, submitting, error, onSubmit }: Props) {
+export function ChatInput({ compact, runId, providers, defaultProvider, submitting, error, onSubmit, draft, onOpenSample }: Props) {
   const [question, setQuestion] = useState('');
   useEffect(() => {
     if (runId) setQuestion('');
   }, [runId]);
-  const [provider, setProvider] = useState<ProviderName>(defaultProvider);
+  useEffect(() => {
+    if (!draft) return;
+    setQuestion(draft.text);
+    document.getElementById('question')?.focus();
+  }, [draft]);
+  // Null until the user picks: the form is usable before the server has said what its default is.
+  const [chosen, setChosen] = useState<ProviderName | null>(null);
+  const provider = chosen ?? defaultProvider;
   const [keyDraft, setKeyDraft] = useState('');
-  const [savedKey, setSavedKey] = useState<string | null>(() => getApiKey(defaultProvider));
+  // Keys live in sessionStorage; this only makes React read it again after a change.
+  const [, setKeyVersion] = useState(0);
+  const savedKey = getApiKey(provider);
   const needsKey = providers.find((p) => p.name === provider)?.serverKey === false;
   const activeKey = needsKey ? keyDraft.trim() || savedKey : null;
   const canSubmit = question.trim().length >= 3 && !submitting && (!needsKey || Boolean(activeKey));
 
   const choose = (p: ProviderName) => {
-    setProvider(p);
+    setChosen(p);
     setKeyDraft('');
-    setSavedKey(getApiKey(p));
   };
   const forget = () => {
     clearApiKey(provider);
-    setSavedKey(null);
     setKeyDraft('');
+    setKeyVersion((v) => v + 1);
   };
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!canSubmit) return;
     if (needsKey && keyDraft.trim()) {
       setApiKey(provider, keyDraft.trim());
-      setSavedKey(keyDraft.trim());
       setKeyDraft('');
     }
     onSubmit(question.trim(), provider, activeKey);
@@ -75,12 +85,12 @@ export function ChatInput({ compact, runId, providers, defaultProvider, submitti
         <textarea
           id="question"
           data-testid="question-input"
-          rows={compact ? 1 : 2}
+          rows={2}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={compact ? 'Ask another question' : 'Ask anything about your campaigns…'}
-          className="block w-full resize-none rounded-t-lg bg-transparent px-3.5 pt-3 pb-2 text-[15px] leading-relaxed placeholder:text-faint focus:outline-none"
+          className="block w-full resize-none bg-transparent leading-relaxed placeholder:text-faint focus:outline-none"
         />
 
         <div className="toolbar">
@@ -143,7 +153,7 @@ export function ChatInput({ compact, runId, providers, defaultProvider, submitti
               data-testid="submit-question"
               title={isMac ? '⌘ Enter' : 'Ctrl Enter'}
               disabled={!canSubmit}
-              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-[13px] font-semibold text-accent-ink transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:bg-sunken disabled:text-faint disabled:hover:brightness-100"
+              className="inline-flex items-center font-semibold hover:brightness-110 disabled:cursor-not-allowed"
             >
               {submitting ? 'Asking…' : 'Ask Copilot'}
               {submitting ? <Spinner /> : <ArrowUpIcon size={17} />}
@@ -154,8 +164,17 @@ export function ChatInput({ compact, runId, providers, defaultProvider, submitti
 
       {needsKey && !savedKey && (
         <p id="api-key-note" className="text-xs text-muted">
-          The server has no {PROVIDER_LABELS[provider]} key. Yours stays in this browser tab, is sent only with your own requests, and is never
-          saved on the server.
+          Bring your own {PROVIDER_LABELS[provider]} key. It stays in this browser tab, is sent only with your questions, and is never saved on the
+          server.
+          {onOpenSample && (
+            <>
+              {' '}
+              No key?{' '}
+              <button type="button" className="link" data-testid="open-sample" onClick={onOpenSample}>
+                See a sample answer
+              </button>
+            </>
+          )}
         </p>
       )}
 
@@ -167,7 +186,7 @@ export function ChatInput({ compact, runId, providers, defaultProvider, submitti
 
       {!compact && (
         <section className="examples" aria-label="Example questions">
-          <h2>Try an example</h2>
+          <h2>Or start with one of these</h2>
           {EXAMPLE_QUESTIONS.map((q, i) => {
             const Icon = [TrendIcon, ShieldIcon, UsersIcon][i] ?? TrendIcon;
             return (
@@ -180,11 +199,7 @@ export function ChatInput({ compact, runId, providers, defaultProvider, submitti
                   document.getElementById('question')?.focus();
                 }}
               >
-                <strong>
-                  <Icon size={17} />
-                  {['ROAS changes', 'Fraud detection', 'User quality'][i]}
-                  <ArrowUpIcon className="rotate-45 ml-auto" />
-                </strong>
+                <Icon size={18} />
                 {q}
               </button>
             );

@@ -18,6 +18,8 @@
     "db:reset": "rm -rf .wrangler/state && pnpm db:migrate && pnpm db:seed",
     "deploy:db": "wrangler d1 migrations apply ua-campaign-copilot --remote && pnpm db:seed-file && wrangler d1 execute ua-campaign-copilot --remote --yes --file .wrangler/seed.sql",
     "deploy": "pnpm build && wrangler deploy",
+    "ci:check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "ci:deploy": "wrangler d1 migrations apply ua-campaign-copilot --remote && wrangler deploy",
     "tool": "pnpm --silent --filter @copilot/api tool",
     "sample:record": "tsx --env-file=.env apps/api/src/cli/recordSample.ts",
     "ask": "pnpm --silent --filter @copilot/api ask",

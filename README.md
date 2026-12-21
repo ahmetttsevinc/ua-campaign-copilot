@@ -292,6 +292,12 @@ One Cloudflare Worker serves the web app and the API from the same origin, so th
 the agent, and the custom domain. No API keys are configured on purpose: the app is public, so visitors enter their own.
 Per-request logs are off because request headers can carry a visitor's key.
 
+**Every push to `main` deploys to production** through Cloudflare Workers Builds. It runs `pnpm ci:check` (types, lint,
+unit tests, build) and only then `pnpm ci:deploy` (database migrations, publish), so a failing check leaves the live
+site untouched. The E2E suite needs a browser and is not part of it: run `pnpm e2e` before pushing.
+
+To set up your own copy, or deploy by hand:
+
 ```bash
 npx wrangler login
 npx wrangler d1 create ua-campaign-copilot   # first time only; put the id in wrangler.jsonc

@@ -19,6 +19,6 @@ Project: UA Campaign Copilot. Full requirements are in `PRD.md`. Read it before 
 
 - `pnpm db:migrate && pnpm db:seed` (local D1, no Docker)
 - `pnpm dev`
-- `pnpm deploy:db` (remote migrations + seed) / `pnpm run deploy`
+- `pnpm deploy:db` (remote migrations + seed) / `pnpm run deploy`, only for manual deploys: every push to `main` deploys to production after `pnpm ci:check` passes
 - `pnpm test` / `pnpm e2e` / `pnpm eval --provider all`
 - `pnpm typecheck && pnpm lint` before declaring a milestone done
